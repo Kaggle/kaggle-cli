@@ -24,6 +24,12 @@ import pytest
 from kaggle.api.kaggle_api_extended import KaggleApi
 
 
+@pytest.fixture(autouse=True)
+def _isolated_access_token_cache(monkeypatch, tmp_path):
+    """Keep tests from reading or writing the real access token username cache."""
+    monkeypatch.setattr(KaggleApi, "access_token_cache", str(tmp_path / "access_token_cache.json"))
+
+
 @pytest.fixture
 def api():
     a = KaggleApi()

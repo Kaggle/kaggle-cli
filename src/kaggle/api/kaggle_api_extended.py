@@ -18,9 +18,11 @@
 from __future__ import print_function
 
 import csv
+import hashlib
 from datetime import datetime, timezone
 from enum import Enum
 import io
+import contextlib
 from contextlib import redirect_stdout
 
 import json  # Needed by mypy.
@@ -519,6 +521,10 @@ def _load_metadata_json(f: IO[str]) -> Any:
         return json.load(f)
     except UnicodeDecodeError as e:
         raise ValueError(f"{f.name} is not UTF-8 encoded, please re-save it as UTF-8") from e
+
+
+def _sha256_hex(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _is_within_directory(directory: str, target: str) -> bool:
@@ -1188,6 +1194,14 @@ class KaggleApi:
 
     config_file = "kaggle.json"
     config = os.path.join(config_dir, config_file)
+    # Maps a SHA-256 hash of each access token to its username, so that commands
+    # don't have to call OAuthService/IntrospectToken on every invocation.
+    access_token_cache = os.path.join(config_dir, "access_token_cache.json")
+    # How long a cached username is trusted before the token is introspected again.
+    _ACCESS_TOKEN_CACHE_TTL_SECONDS = 24 * 60 * 60
+    # Treat a token as expired slightly early so a command doesn't start with a
+    # token that expires mid-way.
+    _ACCESS_TOKEN_EXPIRY_MARGIN_SECONDS = 60
     config_values: Dict[str, str] = {}
     already_printed_version_warning = False
     _authenticated = False
@@ -1682,10 +1696,15 @@ class KaggleApi:
         if not self._validate_access_token_format(access_token, source):
             return False
 
-        username = self._introspect_token(access_token)
-        if not username:
-            self.logger.debug(f'Ignoring invalid/expired access token in "{source}".')
-            return False
+        username = self._get_cached_access_token_username(access_token)
+        if username:
+            self.logger.debug("Using cached username for access token.")
+        else:
+            username, expires_at = self._introspect_token(access_token)
+            if not username:
+                self.logger.debug(f'Ignoring invalid/expired access token in "{source}".')
+                return False
+            self._cache_access_token_username(access_token, username, expires_at)
 
         self.config_values[self.CONFIG_NAME_TOKEN] = access_token
         self.config_values[self.CONFIG_NAME_USER] = username
@@ -1719,20 +1738,83 @@ class KaggleApi:
                 return False
             raise
 
-    def _introspect_token(self, access_token: str) -> Optional[str]:
+    def _introspect_token(self, access_token: str) -> Tuple[Optional[str], Optional[int]]:
+        """Asks the server who owns an access token.
+
+        Returns:
+            Tuple[Optional[str], Optional[int]]: The username (None if the token is
+            invalid or expired) and the token's expiry as a unix timestamp (None
+            if the server didn't report one).
+        """
         with self.build_kaggle_client() as kaggle:
             request = IntrospectTokenRequest()
             request.token = access_token
             try:
                 response = kaggle.security.oauth_client.introspect_token(request)
                 if not response.active or not response.username:
-                    return None
-                return response.username
+                    return None, None
+                return response.username, (response.exp or None)
             except HTTPError as e:
                 if e.response is not None and e.response.status_code in (400, 401, 403, 404):
                     self.logger.debug("Access token invalid: %s", e)
-                    return None
+                    return None, None
                 raise
+
+    def _read_access_token_cache(self, access_token: str) -> Optional[Dict[str, Any]]:
+        """Returns the cache entry if it belongs to this exact token and is still fresh."""
+        try:
+            with open(self.access_token_cache, encoding="utf-8") as f:
+                entry = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(entry, dict) or entry.get("token_sha256") != _sha256_hex(access_token):
+            return None
+        cached_at = entry.get("cached_at")
+        expires_at = entry.get("expires_at")
+        now = time.time()
+        if not isinstance(cached_at, (int, float)) or not 0 <= now - cached_at < self._ACCESS_TOKEN_CACHE_TTL_SECONDS:
+            return None
+        if isinstance(expires_at, (int, float)) and expires_at - self._ACCESS_TOKEN_EXPIRY_MARGIN_SECONDS <= now:
+            return None
+        return entry
+
+    def _get_cached_access_token_username(self, access_token: str) -> Optional[str]:
+        username = (self._read_access_token_cache(access_token) or {}).get("username")
+        return username if isinstance(username, str) and username else None
+
+    def _cache_access_token_username(self, access_token: str, username: str, expires_at: Optional[int]) -> None:
+        """Atomically replaces the cache with this token's entry. Failures are ignored, since the cache is only an
+        optimization. mkstemp creates the file readable only by the user."""
+        entry = {
+            "token_sha256": _sha256_hex(access_token),
+            "username": username,
+            "cached_at": int(time.time()),
+            "expires_at": expires_at,
+        }
+        try:
+            fd, tmp_path = tempfile.mkstemp(prefix=".access_token_cache.", dir=os.path.dirname(self.access_token_cache))
+        except OSError as e:
+            self.logger.debug("Could not write access token cache %s: %s", self.access_token_cache, e)
+            return
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(entry, f)
+            os.replace(tmp_path, self.access_token_cache)
+        except OSError as e:
+            self.logger.debug("Could not write access token cache %s: %s", self.access_token_cache, e)
+            with contextlib.suppress(OSError):
+                os.remove(tmp_path)
+
+    def clear_cached_access_token_username(self) -> None:
+        """Forgets the cached username of the access token in use, e.g. after the server rejected it.
+
+        The next invocation then introspects the token again, and falls back to other
+        credentials if the token is no longer valid.
+        """
+        access_token = self.config_values.get(self.CONFIG_NAME_TOKEN)
+        if access_token and self._read_access_token_cache(access_token) is not None:
+            with contextlib.suppress(OSError):
+                os.remove(self.access_token_cache)
 
     def _command_allows_logged_out(self, api_command: str) -> bool:
         # Some API commands do not required authentication.
