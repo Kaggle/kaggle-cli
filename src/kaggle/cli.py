@@ -44,6 +44,13 @@ class _DefaultListSubParsersAction(argparse._SubParsersAction):
     first token is not a known subcommand it is treated as `list <token>`.
     """
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Unbind the choices mapping so argparse's early choice check does not
+        # reject a bare `pages <competition>`. add_parser() only fills
+        # _name_parser_map, which __call__ uses to route real subcommands.
+        self.choices = None
+
     def __call__(self, parser, namespace, values, option_string=None):
         if not values or values[0] not in self._name_parser_map:
             values = ["list", *values]
@@ -728,12 +735,6 @@ def parse_competitions(subparsers) -> None:
     )
     parser_competitions_pages_delete._action_groups.append(parser_competitions_pages_delete_optional)
     parser_competitions_pages_delete.set_defaults(func=api.competition_delete_page_cli)
-
-    # All `pages` subcommands are now registered. Unbind the choices mapping so
-    # argparse's early choice check does not reject a bare `pages <competition>`;
-    # _DefaultListSubParsersAction still routes real subcommands via its
-    # _name_parser_map and sends anything else to `list`.
-    subparsers_competitions_pages.choices = None
 
     # Competitions hosts (list hosts for a competition)
     parser_competitions_hosts = subparsers_competitions.add_parser(
