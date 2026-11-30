@@ -1,4 +1,8 @@
 # coding=utf-8
+import inspect
+import sys
+from unittest.mock import MagicMock
+
 import pytest
 
 
@@ -286,8 +290,17 @@ def test_competitions_logs_parser_succeeds(parser):
     assert kwargs["path"] == "/tmp/logs"
 
 
+def _dispatch_pages(parser, argv):
+    # main() calls func(**kwargs), so the parsed kwargs must fit the handler's
+    # signature. bind() raises TypeError for any key the handler does not take,
+    # e.g. a `list`-only option leaking into `create`/`update`/`delete`.
+    func, kwargs = parser.dispatch(argv)
+    inspect.signature(func).bind(**kwargs)
+    return func, kwargs
+
+
 def test_competitions_pages_default_list_succeeds(parser):
-    func, kwargs = parser.dispatch(["competitions", "pages", "-c", "my-comp"])
+    func, kwargs = _dispatch_pages(parser, ["competitions", "pages", "-c", "my-comp"])
     assert func.__name__ == "competition_list_pages_cli"
     assert kwargs.get("competition") is None
     assert kwargs["competition_opt"] == "my-comp"
@@ -296,7 +309,8 @@ def test_competitions_pages_default_list_succeeds(parser):
 
 
 def test_competitions_pages_list_succeeds(parser):
-    func, kwargs = parser.dispatch(
+    func, kwargs = _dispatch_pages(
+        parser,
         [
             "competitions",
             "pages",
@@ -306,7 +320,7 @@ def test_competitions_pages_list_succeeds(parser):
             "--content",
             "--page-name",
             "rules",
-        ]
+        ],
     )
     assert func.__name__ == "competition_list_pages_cli"
     assert kwargs.get("competition") is None
@@ -316,7 +330,8 @@ def test_competitions_pages_list_succeeds(parser):
 
 
 def test_competitions_pages_create_succeeds(parser):
-    func, kwargs = parser.dispatch(
+    func, kwargs = _dispatch_pages(
+        parser,
         [
             "competitions",
             "pages",
@@ -332,7 +347,7 @@ def test_competitions_pages_create_succeeds(parser):
             "--post-title",
             "Rules",
             "--publish",
-        ]
+        ],
     )
     assert func.__name__ == "competition_create_page_cli"
     assert kwargs.get("competition") is None
@@ -345,7 +360,8 @@ def test_competitions_pages_create_succeeds(parser):
 
 
 def test_competitions_pages_update_succeeds(parser):
-    func, kwargs = parser.dispatch(
+    func, kwargs = _dispatch_pages(
+        parser,
         [
             "competitions",
             "pages",
@@ -359,7 +375,7 @@ def test_competitions_pages_update_succeeds(parser):
             "--new-name",
             "new-rules",
             "--publish",
-        ]
+        ],
     )
     assert func.__name__ == "competition_update_page_cli"
     assert kwargs.get("competition") is None
@@ -372,8 +388,8 @@ def test_competitions_pages_update_succeeds(parser):
 
 
 def test_competitions_pages_delete_succeeds(parser):
-    func, kwargs = parser.dispatch(
-        ["competitions", "pages", "delete", "-c", "my-comp", "--page-name", "rules", "--yes", "--quiet"]
+    func, kwargs = _dispatch_pages(
+        parser, ["competitions", "pages", "delete", "-c", "my-comp", "--page-name", "rules", "--yes", "--quiet"]
     )
     assert func.__name__ == "competition_delete_page_cli"
     assert kwargs.get("competition") is None
@@ -387,7 +403,7 @@ def test_competitions_pages_bare_competition_positional_succeeds(parser):
     # `pages <competition>` with no subcommand must default to `list`.
     # Previously this failed with "invalid choice: '<competition>'" because the
     # competition positional collided with the {list,create,...} subcommands.
-    func, kwargs = parser.dispatch(["competitions", "pages", "my-comp"])
+    func, kwargs = _dispatch_pages(parser, ["competitions", "pages", "my-comp"])
     assert func.__name__ == "competition_list_pages_cli"
     assert kwargs["competition"] == "my-comp"
     assert kwargs.get("competition_opt") is None
@@ -397,7 +413,7 @@ def test_competitions_pages_bare_competition_positional_succeeds(parser):
 
 def test_competitions_pages_bare_competition_with_option_succeeds(parser):
     # An option before the bare competition must still route to `list`.
-    func, kwargs = parser.dispatch(["competitions", "pages", "--content", "--page-name", "rules", "my-comp"])
+    func, kwargs = _dispatch_pages(parser, ["competitions", "pages", "--content", "--page-name", "rules", "my-comp"])
     assert func.__name__ == "competition_list_pages_cli"
     assert kwargs["competition"] == "my-comp"
     assert kwargs["content"] is True
@@ -405,14 +421,14 @@ def test_competitions_pages_bare_competition_with_option_succeeds(parser):
 
 
 def test_competitions_pages_no_args_defaults_to_list(parser):
-    func, kwargs = parser.dispatch(["competitions", "pages"])
+    func, kwargs = _dispatch_pages(parser, ["competitions", "pages"])
     assert func.__name__ == "competition_list_pages_cli"
     assert kwargs.get("competition") is None
     assert kwargs.get("competition_opt") is None
 
 
 def test_competitions_pages_list_positional_succeeds(parser):
-    func, kwargs = parser.dispatch(["competitions", "pages", "list", "my-comp", "--content"])
+    func, kwargs = _dispatch_pages(parser, ["competitions", "pages", "list", "my-comp", "--content"])
     assert func.__name__ == "competition_list_pages_cli"
     assert kwargs["competition"] == "my-comp"
     assert kwargs.get("competition_opt") is None
@@ -420,7 +436,8 @@ def test_competitions_pages_list_positional_succeeds(parser):
 
 
 def test_competitions_pages_create_positional_succeeds(parser):
-    func, kwargs = parser.dispatch(
+    func, kwargs = _dispatch_pages(
+        parser,
         [
             "competitions",
             "pages",
@@ -430,7 +447,7 @@ def test_competitions_pages_create_positional_succeeds(parser):
             "rules",
             "-f",
             "rules.html",
-        ]
+        ],
     )
     assert func.__name__ == "competition_create_page_cli"
     assert kwargs["competition"] == "my-comp"
@@ -440,8 +457,8 @@ def test_competitions_pages_create_positional_succeeds(parser):
 
 
 def test_competitions_pages_update_positional_succeeds(parser):
-    func, kwargs = parser.dispatch(
-        ["competitions", "pages", "update", "my-comp", "--page-name", "rules", "-f", "new.html"]
+    func, kwargs = _dispatch_pages(
+        parser, ["competitions", "pages", "update", "my-comp", "--page-name", "rules", "-f", "new.html"]
     )
     assert func.__name__ == "competition_update_page_cli"
     assert kwargs["competition"] == "my-comp"
@@ -451,12 +468,115 @@ def test_competitions_pages_update_positional_succeeds(parser):
 
 
 def test_competitions_pages_delete_positional_succeeds(parser):
-    func, kwargs = parser.dispatch(["competitions", "pages", "delete", "my-comp", "--page-name", "rules", "--yes"])
+    func, kwargs = _dispatch_pages(
+        parser, ["competitions", "pages", "delete", "my-comp", "--page-name", "rules", "--yes"]
+    )
     assert func.__name__ == "competition_delete_page_cli"
     assert kwargs["competition"] == "my-comp"
     assert kwargs.get("competition_opt") is None
     assert kwargs["page_name"] == "rules"
     assert kwargs["no_confirm"] is True
+
+
+def test_competitions_pages_shared_options_before_subcommand_succeed(parser):
+    # Options that the chosen subcommand also accepts carry over when given
+    # before it, and nothing `list`-only leaks into the handler's kwargs.
+    func, kwargs = _dispatch_pages(
+        parser, ["competitions", "pages", "-q", "-c", "my-comp", "delete", "--page-name", "rules", "--yes"]
+    )
+    assert func.__name__ == "competition_delete_page_cli"
+    assert kwargs["competition_opt"] == "my-comp"
+    assert kwargs["quiet"] is True
+    assert "csv_display" not in kwargs
+    assert "output_format" not in kwargs
+    assert "content" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "argv, expected",
+    [
+        (["--csv", "my-comp"], {"csv_display": True, "output_format": None}),
+        (["--format", "json", "my-comp"], {"csv_display": False, "output_format": "json"}),
+        (["my-comp", "--format", "json"], {"csv_display": False, "output_format": "json"}),
+    ],
+)
+def test_competitions_pages_output_option_before_competition_succeeds(parser, argv, expected):
+    func, kwargs = _dispatch_pages(parser, ["competitions", "pages", *argv])
+    assert func.__name__ == "competition_list_pages_cli"
+    assert kwargs["competition"] == "my-comp"
+    for key, value in expected.items():
+        assert kwargs[key] == value
+
+
+@pytest.mark.parametrize(
+    "argv, option, subcommand",
+    [
+        (["--content", "create", "my-comp", "--page-name", "rules", "-f", "rules.html"], "--content", "create"),
+        (["--csv", "update", "my-comp", "--page-name", "rules"], "--csv", "update"),
+        (["--format", "json", "delete", "my-comp", "--page-name", "rules", "--yes"], "--format", "delete"),
+    ],
+)
+def test_competitions_pages_list_only_option_before_other_subcommand_fails(parser, capsys, argv, option, subcommand):
+    # `--content`, `-v/--csv` and `--format` only apply to `list`.
+    with pytest.raises(SystemExit) as exc_info:
+        parser.dispatch(["competitions", "pages", *argv])
+    assert exc_info.value.code == 2
+    assert f"argument {option}: not allowed with subcommand '{subcommand}'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--csv", "my-comp", "--format", "json"],
+        ["--format", "json", "my-comp", "--csv"],
+        ["--csv", "list", "my-comp", "--format", "json"],
+    ],
+)
+def test_competitions_pages_csv_and_format_split_across_competition_fails(parser, capsys, argv):
+    # -v/--csv and --format are mutually exclusive even when one is given on
+    # `pages` and the other after the competition (or after `list`).
+    with pytest.raises(SystemExit) as exc_info:
+        parser.dispatch(["competitions", "pages", *argv])
+    assert exc_info.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
+@pytest.fixture
+def main_api(monkeypatch, api):
+    import kaggle
+    import kaggle.cli
+
+    monkeypatch.setattr(kaggle, "api", api)
+    monkeypatch.setattr(kaggle.cli, "api", api)
+    return api
+
+
+@pytest.mark.parametrize(
+    "argv, api_method, return_value",
+    [
+        (["my-comp"], "competition_list_pages", []),
+        (["list", "my-comp", "--content"], "competition_list_pages", []),
+        (["create", "my-comp", "--page-name", "rules", "-f", "rules.html"], "competition_create_page", MagicMock()),
+        (["update", "my-comp", "--page-name", "rules", "-f", "rules.html"], "competition_update_page", MagicMock()),
+        (["delete", "my-comp", "--page-name", "rules", "--yes"], "competition_delete_page", True),
+        (["-q", "delete", "my-comp", "--page-name", "rules", "--yes"], "competition_delete_page", True),
+    ],
+)
+def test_competitions_pages_main_reaches_api(monkeypatch, capsys, main_api, argv, api_method, return_value):
+    # End to end through cli.main(): the parsed kwargs reach the real *_cli
+    # handler, which calls the (mocked) API method. Any TypeError from leaked
+    # kwargs is caught by main(), printed to stderr and turned into exit(1).
+    from kaggle.cli import main
+
+    api_call = MagicMock(return_value=return_value)
+    monkeypatch.setattr(main_api, api_method, api_call)
+    monkeypatch.setattr(sys, "argv", ["kaggle", "competitions", "pages", *argv])
+
+    main()
+
+    assert capsys.readouterr().err == ""
+    api_call.assert_called_once()
+    assert "my-comp" in api_call.call_args.args + tuple(api_call.call_args.kwargs.values())
 
 
 def test_competitions_hosts_dash_c_succeeds(parser):

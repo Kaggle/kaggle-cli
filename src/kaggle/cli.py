@@ -51,14 +51,31 @@ class _DefaultListSubParsersAction(argparse._SubParsersAction):
         # before the competition) are reset to their defaults when argparse
         # parses the subcommand in a throwaway namespace and copies every key
         # back. Preserve any value already set on the parent that the chosen
-        # subcommand leaves at its default.
+        # subcommand leaves at its default, and drop parent-only `list` options
+        # when dispatching to another subcommand (`create`/`update`/`delete`).
         preserved = dict(vars(namespace))
         super().__call__(parser, namespace, values, option_string)
         chosen = self._name_parser_map[values[0]]
+        chosen_dests = {a.dest for a in chosen._actions if a.default is not argparse.SUPPRESS}
+        for action in parser._actions:
+            dest = action.dest
+            if action is self or action.default is argparse.SUPPRESS or dest in chosen_dests:
+                continue
+            if dest in preserved and preserved[dest] != action.default:
+                opt = action.option_strings[-1] if action.option_strings else dest
+                parser.error(f"argument {opt}: not allowed with subcommand '{values[0]}'")
+            if hasattr(namespace, dest):
+                delattr(namespace, dest)
         for action in chosen._actions:
             dest = action.dest
             if dest in preserved and getattr(namespace, dest, action.default) == action.default:
                 setattr(namespace, dest, preserved[dest])
+        for group in chosen._mutually_exclusive_groups:
+            present = [a for a in group._group_actions if getattr(namespace, a.dest, a.default) != a.default]
+            if len(present) > 1:
+                first = present[0].option_strings[-1] if present[0].option_strings else present[0].dest
+                second = present[1].option_strings[-1] if present[1].option_strings else present[1].dest
+                parser.error(f"argument {second}: not allowed with argument {first}")
 
 
 def main() -> None:
