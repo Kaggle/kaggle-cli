@@ -65,6 +65,8 @@ export KAGGLE_API_TOKEN=xxxxxxxxxxxxxx # Copied from the settings UI
 
 Store your Kaggle API token obtained from your [Kaggle account API tokens settings page](https://www.kaggle.com/settings/api) in a file at `~/.kaggle/access_token`.
 
+With Option 2 or 3, the CLI caches the username that belongs to the token in `access_token_cache.json` in the Kaggle config directory (`~/.kaggle`, or `$KAGGLE_CONFIG_DIR` if set), so it doesn't have to look it up on every command. The file holds a hash of the token, never the token itself, and it is safe to delete.
+
 ### Option 4: Legacy API credentials file
 
 From your [Kaggle account API tokens settings page](https://www.kaggle.com/settings/api), under "Legacy API Credentials", click on the "Create Legacy API Key" button to generate a `kaggle.json` file and store it at `~/.kaggle/kaggle.json`.

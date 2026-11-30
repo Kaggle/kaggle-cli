@@ -87,6 +87,8 @@ def main() -> None:
         out = args.func(**command_args)
     except HTTPError as e:
         if e.response is not None and e.response.status_code == 401:
+            # The token may have been revoked since its username was cached.
+            api.clear_cached_access_token_username()
             print_auth_help()
         else:
             print(format_http_error(e), file=sys.stderr)
