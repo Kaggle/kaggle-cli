@@ -2,6 +2,7 @@ Changelog
 ====
 
 ### Next
+* Download the requested version in `kaggle kernels output <owner>/<kernel>/<version>` when the folder already holds a newer copy of an output file. It printed "Skipping, found more recently modified local copy" and kept the file on disk, which could be another version's output
 
 * Cache the username of a `KGAT_` access token (from `~/.kaggle/access_token` or `KAGGLE_API_TOKEN`) in `access_token_cache.json` in the Kaggle config directory, so commands no longer call `OAuthService/IntrospectToken` on every run. The cache is keyed by a SHA-256 hash of the token, so it never holds the token itself, and a replaced token is looked up again. Entries are dropped after 24 hours, when the token expires, or when the server rejects the token with a 401
 * Read metadata files (`dataset-metadata.json`, `kernel-metadata.json`, `model-metadata.json`, ...) and `kaggle benchmarks tasks push` task files as UTF-8 on every platform, with or without a BOM. On Windows they were read in the ANSI code page, so non-ASCII text was garbled or the command failed with `UnicodeDecodeError`. A file in another encoding now raises "<file> is not UTF-8 encoded, please re-save it as UTF-8"
