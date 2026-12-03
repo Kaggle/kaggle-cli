@@ -7888,7 +7888,9 @@ class KaggleApi:
             # writing it would save the error page as the output file and still
             # report success. Fail loudly instead, like every other download.
             download_response.raise_for_status()
-            if force or self.download_needed(download_response, outfile, quiet):
+            # Every version's output is saved under the same names, so when a version is
+            # pinned a newer local copy may be another version's; only an exact match counts.
+            if force or self.download_needed(download_response, outfile, quiet, exact=bool(version)):
                 # Same path as dataset and competition files: streamed in chunks
                 # rather than held in memory, checked against Content-Length, and
                 # resumed if the connection drops. download_file does not use the
