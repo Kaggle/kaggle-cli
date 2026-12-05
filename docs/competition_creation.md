@@ -31,8 +31,8 @@ kaggle competitions create -p ./my-comp
 # → Competition created: https://www.kaggle.com/competitions/my-comp-slug
 
 # 4. Author the description and rules pages.
-kaggle competitions pages create my-comp-slug --name description -f ./description.md --publish
-kaggle competitions pages create my-comp-slug --name rules -f ./rules.md --publish
+kaggle competitions pages create my-comp-slug --page-name description -f ./description.md --publish
+kaggle competitions pages create my-comp-slug --page-name rules -f ./rules.md --publish
 
 # 5. Update the competition data (train.csv, test.csv, sample_submission.csv, ...).
 kaggle competitions data update my-comp-slug -p ./data -m "Initial release"
