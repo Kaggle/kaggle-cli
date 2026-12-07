@@ -11260,8 +11260,34 @@ class KaggleApi:
             return f" for model(s) '{joined}'"
         return ""
 
-    def benchmarks_tasks_download_cli(self, task, model=None, output=None, include_source=False, force=False):
-        """Download output files for completed/errored benchmark task runs."""
+    def benchmarks_tasks_download_cli(
+        self,
+        task,
+        model=None,
+        output=None,
+        include_source=False,
+        force=False,
+        trajectories=False,
+        version=None,
+        no_extract=False,
+    ):
+        """Download output files for completed/errored benchmark task runs.
+
+        With ``trajectories``, download the task version's agent trajectories instead
+        (see ``_download_task_trajectories``).
+        """
+        if trajectories:
+            if model:
+                raise ValueError(
+                    "-m/--model can't be used with --trajectories: the trajectories download covers every "
+                    "model's latest run."
+                )
+            if include_source:
+                raise ValueError("-s/--include-source can't be used with --trajectories.")
+            return self._download_task_trajectories(task, version, output, force, no_extract)
+        if version is not None or no_extract:
+            raise ValueError("-v/--version and --no-extract can only be used with --trajectories.")
+
         task = self._slugify_task(task)
         output = output or "."
 
@@ -11377,8 +11403,8 @@ class KaggleApi:
                     f"Re-run with -f -s to fetch them."
                 )
 
-    def benchmarks_tasks_trajectories_cli(self, task, version=None, output=None, force=False, no_extract=False):
-        """Download the agent trajectories of a benchmark task version.
+    def _download_task_trajectories(self, task, version, output, force, no_extract):
+        """Download the agent trajectories of a benchmark task version (``download --trajectories``).
 
         The server returns a zip holding each candidate model's latest-run trajectory
         files (``{candidate}/{trial}/...``) plus a ``runs.json`` manifest. It is

@@ -19,8 +19,7 @@ kaggle benchmarks (alias: kaggle b)
 │   ├── run           — Run a task against model(s)
 │   ├── list          — List your benchmark tasks
 │   ├── status        — Show task details and per-model run status
-│   ├── download      — Download completed run outputs
-│   ├── trajectories  — Download agent trajectories of the latest runs
+│   ├── download      — Download completed run outputs (or agent trajectories with --trajectories)
 │   ├── log / logs    — View execution logs for runs
 │   ├── models        — List available benchmark models
 │   ├── delete        — Delete a task (not yet supported by server)
@@ -368,38 +367,33 @@ kaggle b t download my-task --include-source
 - No downloadable runs (all still in progress): `No downloadable runs yet — N run(s) still in progress. Use 'kaggle b t status my-task' to check progress.`
 - No runs at all: `No runs found for task 'my-task'. Use 'kaggle b t run my-task' to start one.`
 
-### `kaggle benchmarks tasks trajectories`
+#### `kaggle benchmarks tasks download --trajectories`
 
-Downloads the agent trajectories of a task version's latest runs (one run per model) as a single zip.
+Downloads the agent trajectories of a task version's latest runs (one run per model) as a single zip, instead of run outputs.
 
 **Usage:**
 
 ```bash
-kaggle benchmarks tasks trajectories <TASK> [options]
+kaggle benchmarks tasks download <TASK> --trajectories [options]
 ```
-
-**Arguments:**
-
-- `<TASK>` (positional, required): Task name/slug (`my-task` or `owner/my-task`).
 
 **Examples:**
 
 ```bash
 # Download trajectories for the latest task version
-kaggle b t trajectories my-task
+kaggle b t download my-task --trajectories
 
 # Download a specific version into a custom directory
-kaggle b t trajectories my-task -v 3 -p ./results
+kaggle b t download my-task --trajectories -v 3 -o ./results
 
 # Keep the zip instead of extracting it
-kaggle b t trajectories my-task --no-extract
+kaggle b t download my-task --trajectories --no-extract
 ```
 
-**Options:**
+**Options (only with `--trajectories`):**
 - `-v, --version <VERSION>`: Task version number (default: latest version)
-- `-p, --path <DIRECTORY>`: Output directory (default: current directory); `-o, --output` also works
-- `-f, --force`: Force re-download, replacing previously downloaded trajectories
 - `--no-extract`: Keep `trajectories.zip` instead of extracting it
+- `-o` and `-f` work as for run outputs; `-m/--model` and `-s/--include-source` are rejected
 
 **Output directory structure:**
 ```
