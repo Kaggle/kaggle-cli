@@ -5746,9 +5746,48 @@ class KaggleApi:
             rects.append(rect)
         return rects
 
-    @staticmethod
-    def _new_license(name):
+    # Maps lowercased short license names accepted by `datasets create` to the exact
+    # names expected by `UpdateDatasetMetadata` (which looks up a case-sensitive table
+    # that uses full display names for newer licenses).
+    _DATASET_METADATA_LICENSE_ALIASES: Dict[str, str] = {
+        "cc0-1.0": "CC0-1.0",
+        "reddit-api": "reddit-api",
+        "cc-by-nc-sa-4.0": "CC-BY-NC-SA-4.0",
+        "unknown": "unknown",
+        "dbcl-1.0": "DbCL-1.0",
+        "odbl-1.0": "ODbL-1.0",
+        "world-bank": "world-bank",
+        "cc-by-sa-4.0": "CC-BY-SA-4.0",
+        "gpl-2.0": "GPL-2.0",
+        "cc-by-sa-3.0": "CC-BY-SA-3.0",
+        "copyright-authors": "copyright-authors",
+        "other": "other",
+        "cc-by-4.0": "Attribution 4.0 International (CC BY 4.0)",
+        "cc-by-nc-4.0": "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)",
+        "pddl": "ODC Public Domain Dedication and Licence (PDDL)",
+        "cc-by-3.0": "Attribution 3.0 Unported (CC BY 3.0)",
+        "cc-by-3.0-igo": "Attribution 3.0 IGO (CC BY 3.0 IGO)",
+        "us-government-works": "U.S. Government Works",
+        "cc-by-nc-sa-3.0-igo": "Attribution-NonCommercial-ShareAlike 3.0 IGO (CC BY-NC-SA 3.0 IGO)",
+        "cdla-permissive-1.0": "Community Data License Agreement - Permissive - Version 1.0",
+        "cdla-sharing-1.0": "Community Data License Agreement - Sharing - Version 1.0",
+        "cc-by-nd-4.0": "Attribution-NoDerivatives 4.0 International (CC BY-ND 4.0)",
+        "cc-by-nc-nd-4.0": "Attribution-NonCommercial-NoDerivatives 4.0 International (CC BY-NC-ND 4.0)",
+        "odc-by-1.0": "ODC Attribution License (ODC-By)",
+        "lgpl-3.0": "GNU Lesser General Public License 3.0",
+        "agpl-3.0": "GNU Affero General Public License 3.0",
+        "fdl-1.3": "GNU Free Documentation License 1.3",
+        "eu-odp-legal-notice": "EU ODP Legal Notice",
+        "apache-2.0": "apache-2.0",
+        "mit": "MIT",
+        "gpl-3.0": "GPL-3.0",
+    }
+
+    @classmethod
+    def _new_license(cls, name: Optional[str]) -> SettingsLicense:
         l = SettingsLicense()
+        if isinstance(name, str):
+            name = cls._DATASET_METADATA_LICENSE_ALIASES.get(name.strip().lower(), name)
         l.name = name
         return l
 
