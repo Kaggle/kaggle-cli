@@ -385,7 +385,7 @@ If task creation itself failed, the `Status:` line shows the failure *kind* — 
 
 ### `kaggle benchmarks tasks download`
 
-Downloads output files for completed benchmark runs.
+Downloads output files for completed benchmark runs, or with `--trajectories`, the agent trajectories of a task's latest runs.
 
 **Usage:**
 
@@ -403,6 +403,9 @@ kaggle benchmarks tasks download <TASK> [options]
 *   `-o, --output <DIRECTORY>`: Directory to download output files into (defaults to current working directory).
 *   `-s, --include-source`: Also download the kernel session's source notebooks.
 *   `-f, --force`: Force re-download of already completed runs, overwriting local files.
+*   `--trajectories`: Download agent trajectories instead of run outputs. See [Downloading agent trajectories](#downloading-agent-trajectories).
+*   `-v, --version <VERSION>`: With `--trajectories`, the task version number (defaults to the latest version).
+*   `--no-extract`: With `--trajectories`, keep the downloaded `trajectories.zip` instead of extracting it.
 
 **Examples:**
 
@@ -467,6 +470,62 @@ Tip: 2 cached run(s) lack source notebooks. Re-run with -f -s to fetch them.
 ```
 
 Use `-f -s` together to force re-download and backfill the source notebooks into the cached runs.
+
+#### Downloading agent trajectories
+
+`--trajectories` downloads the agent trajectories of a task version's latest runs as a single archive, instead of run outputs:
+
+```bash
+kaggle benchmarks tasks download <TASK> --trajectories [-v <VERSION>] [-o <DIRECTORY>] [-f] [--no-extract]
+```
+
+`-m/--model` and `-s/--include-source` can't be combined with `--trajectories`.
+
+**Examples:**
+
+1.  Download the trajectories of the latest version of a task:
+
+    ```bash
+    kaggle b t download my-task --trajectories
+    ```
+
+2.  Download the trajectories of a specific version of another user's task into a custom directory:
+
+    ```bash
+    kaggle b t download someuser/their-task --trajectories -v 3 -o ./results
+    ```
+
+3.  Keep the archive as a zip instead of extracting it:
+
+    ```bash
+    kaggle b t download my-task --trajectories --no-extract
+    ```
+
+Fetches one zip containing the trajectory files from each candidate model's latest run, plus a `runs.json` manifest that lists those runs (candidate, run ID, state, scores, and trial names). Only tasks whose runs record agent trajectories (such as Harbor tasks) have any to download. The archive is extracted under the task's version number. When `-v` is omitted, the CLI looks up the latest version and uses it for both the request and the path:
+
+```
+<output>/<task>/<version>/trajectories/
+   ├── runs.json
+   └── <model>/<trial>/...
+```
+
+With `--no-extract`, the archive is saved as `<output>/<task>/<version>/trajectories.zip` instead. After downloading, the CLI prints the number of trials per model, read from `runs.json`:
+
+```
+Downloading trajectories for my-task (version 3)
+Saved trajectories to ./my-task/3/trajectories/
+
+Model       Trials  State
+──────────  ──────  ──────────
+gemini-pro       2  Completed
+gpt-5            1  Errored
+
+Done: 3 trial(s) across 2 run(s).
+```
+
+If the trajectories (or, with `--no-extract`, the zip) are already on disk, nothing is downloaded unless `-f` / `--force` is used. A failed download or corrupt archive leaves any previous copy in place.
+
+The command fails with the server's explanation when none of the task's results have an agent trajectory, or when the trajectories add up to more than 1 GiB. A 403 or 404 response means trajectory downloads are not enabled for your account yet, or you don't have permission to download the task's results.
 
 ---
 

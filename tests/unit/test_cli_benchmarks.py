@@ -280,6 +280,23 @@ def test_benchmarks_tasks_download_parser_succeeds(parser):
     assert kwargs["force"] is True
 
 
+def test_benchmarks_tasks_download_trajectories_parser_succeeds(parser):
+    func, kwargs = parser.dispatch(
+        ["b", "t", "download", "my-task", "--trajectories", "-v", "4", "-o", "/tmp/out", "--force", "--no-extract"]
+    )
+    assert func.__name__ == "benchmarks_tasks_download_cli"
+    assert kwargs == {
+        "task": "my-task",
+        "model": None,
+        "output": "/tmp/out",
+        "include_source": False,
+        "force": True,
+        "trajectories": True,
+        "version": 4,
+        "no_extract": True,
+    }
+
+
 def test_benchmarks_tasks_log_parser_missing_task_fails(parser):
     with pytest.raises(SystemExit):
         parser.dispatch(["benchmarks", "tasks", "log"])
