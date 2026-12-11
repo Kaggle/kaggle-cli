@@ -1,9 +1,11 @@
 # coding=utf-8
+import io
 import os
 import sys
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stdout
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
@@ -272,6 +274,89 @@ class TestDownloadNeeded(unittest.TestCase):
         self._set_local_date(self.LAST_MODIFIED)
         size = os.path.getsize(self.outfile)
         self.assertFalse(self.api.download_needed(self._response(size=size), self.outfile, exact=True))
+
+
+class TestDatasetDownloadNotice(unittest.TestCase):
+
+    NOTICE = (
+        "This dataset contains community-uploaded medical or health-related data that has not been "
+        "independently verified by Kaggle. Please review data quality and provenance before use."
+    )
+
+    def setUp(self):
+        self.api = KaggleApi.__new__(KaggleApi)
+        self.api.config_values = {"username": "testuser"}
+
+    def _mock_metadata_client(self, mock_client, download_notice=None, license_name="CC0-1.0"):
+        mock_kaggle = MagicMock()
+        response = MagicMock()
+        response.error_message = ""
+        license_obj = MagicMock()
+        license_obj.name = license_name
+        response.info.licenses = [license_obj]
+        response.download_notice = download_notice
+        mock_kaggle.datasets.dataset_api_client.get_dataset_metadata.return_value = response
+        mock_client.return_value.__enter__ = MagicMock(return_value=mock_kaggle)
+        mock_client.return_value.__exit__ = MagicMock(return_value=False)
+        return mock_kaggle
+
+    @patch.object(KaggleApi, "download_needed", return_value=False)
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_cli_prints_notice_below_license_for_bundle_and_single_file(self, mock_client, _mock_download_needed):
+        mock_kaggle = self._mock_metadata_client(mock_client, download_notice=self.NOTICE)
+        mock_kaggle.datasets.dataset_api_client.download_dataset.return_value.request.url = (
+            "http://example.com/download/owner/my-dataset/data.csv?token=1"
+        )
+
+        for kwargs in ({}, {"file_name": "data.csv"}):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.api.dataset_download_cli("owner/my-dataset", path="/tmp/download", **kwargs)
+            lines = buf.getvalue().splitlines()
+            self.assertEqual(
+                lines,
+                [
+                    "Dataset URL: https://www.kaggle.com/datasets/owner/my-dataset",
+                    "License(s): CC0-1.0",
+                    f"Notice: {self.NOTICE}",
+                ],
+            )
+
+    @patch.object(KaggleApi, "download_needed", return_value=False)
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_cli_omits_notice_when_absent_or_empty(self, mock_client, _mock_download_needed):
+        for notice in (None, ""):
+            self._mock_metadata_client(mock_client, download_notice=notice)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.api.dataset_download_cli("owner/my-dataset", path="/tmp/download")
+            self.assertEqual(
+                buf.getvalue().splitlines(),
+                [
+                    "Dataset URL: https://www.kaggle.com/datasets/owner/my-dataset",
+                    "License(s): CC0-1.0",
+                ],
+            )
+
+    @patch.object(KaggleApi, "dataset_download_files")
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_cli_forwards_version_number_to_metadata_request_when_supported(self, mock_client, mock_download_files):
+        mock_kaggle = self._mock_metadata_client(mock_client, download_notice=self.NOTICE)
+
+        class _RequestWithVersion:
+            def __init__(self):
+                self.owner_slug = ""
+                self.dataset_slug = ""
+                self.dataset_version_number = None
+
+        with patch("kaggle.api.kaggle_api_extended.ApiGetDatasetMetadataRequest", _RequestWithVersion):
+            self.api.dataset_download_cli("owner/my-dataset/2", path="/tmp/download")
+
+        request = mock_kaggle.datasets.dataset_api_client.get_dataset_metadata.call_args[0][0]
+        self.assertEqual(request.owner_slug, "owner")
+        self.assertEqual(request.dataset_slug, "my-dataset")
+        self.assertEqual(request.dataset_version_number, 2)
+        self.assertEqual(mock_download_files.call_args.kwargs["download_notice"], self.NOTICE)
 
 
 if __name__ == "__main__":
