@@ -27,12 +27,14 @@ kaggle quota [options]
 **Options:**
 
 - `-v, --csv`: Print CSV instead of table.
+- `--format <FORMAT>` selects `csv`, `table`, or `json`.
 
 **Examples:**
 
 ```bash
 kaggle quota
 kaggle quota -v
+kaggle quota --format json
 ```
 
 **Purpose:** Inspect used, remaining, total, and refresh time for GPU/TPU quota.
@@ -45,7 +47,7 @@ Table fields:
 - `used`: Used time in hours.
 - `remaining`: Remaining time in hours.
 - `total`: Total allowed time in hours.
-- `refreshAt`: Quota refresh timestamp when returned by the server.
+- `refreshAt`: Quota refresh timestamp with UTC offset when available.
 
 CSV header:
 
@@ -61,5 +63,5 @@ resource,used,remaining,total,refreshAt
 
 ## Notes
 
-- This command reports accelerator quota for kernels; it is not a billing or
-  storage quota command.
+- For Model Proxy spend, use [`kaggle benchmarks quota`](benchmarks.md#kaggle-benchmarks-quota).
+- For competition entries, use [`kaggle competitions submission-limits`](competitions.md#kaggle-competitions-submission-limits).

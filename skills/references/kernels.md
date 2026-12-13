@@ -2,13 +2,13 @@
 
 Use `kaggle kernels` or alias `kaggle k` to list kernels, inspect output files,
 initialize metadata, push notebook/script code, pull code, download output,
-inspect run status, stream logs, and delete kernels.
+inspect run status, stream logs, read discussions, and delete kernels.
 
 ## Prerequisites
 
 - Python 3.11+ with the `kaggle` package installed.
 - Kaggle credentials for push/pull/output/status/logs/delete.
-- For push flows, prepare a folder containing `kernel-metadata.json`. Use
+- For push flows, prepare `kernel-metadata.json` and the code file it names. Use
   `kaggle kernels init -p <FOLDER>` to generate a starter file.
 
 ## Command Hierarchy
@@ -23,10 +23,15 @@ kaggle kernels (alias: kaggle k)
 ├── output
 ├── status
 ├── logs
-└── delete
+├── delete
+└── topics {list, show}
 ```
 
-Note: `get` is an alias for `pull`; `update` is an alias for `push`.
+Use `get` as an alias for `pull` and `update` as an alias for `push`.
+
+For `files`, `pull`, `output`, `status`, and `logs`, use `owner/kernel-slug/3` to
+select version 3 or `owner/kernel-slug` for the latest version. Use the
+unversioned handle for `delete` and `topics list`.
 
 ## `kaggle kernels list`
 
@@ -42,6 +47,7 @@ kaggle kernels list [options]
 
 - `-m, --mine`: Only your kernels.
 - `-p, --page <PAGE>`: Page number.
+- `--page-token <TOKEN>`: Continue from a previous page.
 - `--page-size <SIZE>`: Page size, default 20.
 - `-s, --search <TERM>`: Search text.
 - `--parent <KERNEL>`: Children of a parent kernel.
@@ -130,7 +136,7 @@ kaggle kernels push [options]
 **Examples:**
 
 ```bash
-kaggle kernels push -p my-kernel --timeout 3600 --accelerator gpu
+kaggle kernels push -p my-kernel --timeout 3600 --accelerator NvidiaTeslaT4
 kaggle kernels update -p my-kernel
 kaggle kernels push -p my-kernel --no-run
 ```
@@ -159,6 +165,7 @@ kaggle kernels pull [KERNEL] [options]
 - `-p, --path <PATH>`: Download folder.
 - `-w, --wp`: Download to current working path.
 - `-m, --metadata`: Generate metadata when pulling.
+
 **Examples:**
 
 ```bash
@@ -168,9 +175,6 @@ kaggle k pull owner/kernel-slug/3 -w -m
 ```
 
 **Purpose:** Retrieve notebook/script source from Kaggle.
-
-**Notes:** Kernel references may include an optional version:
-`<owner>/<kernel-name>/<version>`.
 
 ## `kaggle kernels output`
 
@@ -208,7 +212,7 @@ data.
 
 ## `kaggle kernels status`
 
-Displays status of the latest kernel run.
+Displays the status of the requested kernel run.
 
 **Usage:**
 
@@ -224,15 +228,15 @@ kaggle kernels status [KERNEL]
 **Examples:**
 
 ```bash
-kaggle kernels status owner/kernel-slug
+kaggle kernels status owner/kernel-slug/3
 ```
 
-**Purpose:** Check whether the latest run is queued, running, complete, or
+**Purpose:** Check whether the selected run is queued, running, complete, or
 errored.
 
 ## `kaggle kernels logs`
 
-Prints execution logs from the latest kernel run.
+Prints saved logs for a kernel run or streams live logs.
 
 **Usage:**
 
@@ -242,21 +246,20 @@ kaggle kernels logs [KERNEL] [options]
 
 **Options:**
 
-- `-f, --follow`: Continuously poll and print new log lines.
-- `--interval <SECONDS>`: Poll interval for follow mode. Default 5.
+- `-f, --follow`: Stream live logs from a running session.
 
 **Examples:**
 
 ```bash
 kaggle kernels logs owner/kernel-slug
-kaggle k logs owner/kernel-slug --follow --interval 10
+kaggle k logs owner/kernel-slug --follow
 ```
 
 **Purpose:** Debug kernel execution from CLI logs.
 
 ## `kaggle kernels delete`
 
-Deletes a kernel.
+Deletes the entire kernel. A version number is rejected.
 
 **Usage:**
 
@@ -276,8 +279,24 @@ kaggle kernels delete owner/kernel-slug -y
 
 **Purpose:** Remove a kernel from Kaggle.
 
-## Error Scenarios And Notes
+## `kaggle kernels topics list`
 
-- Kernel handles are `<owner>/<kernel-name>` or `<owner>/<kernel-name>/<version>`.
-- Push requires a metadata file and valid code file path in that metadata.
-- `logs --follow` polls repeatedly; use `--interval` to avoid excessive calls.
+Find discussions on a notebook or script. Filter with `-s, --search` or choose
+a sort order with `--sort-by` (`hot`, `top`, `new`, `recent`, `active`, `relevance`).
+
+```bash
+kaggle kernels topics list owner/kernel-slug --sort-by recent
+kaggle k topics list owner/kernel-slug --search "baseline" --format json
+```
+
+## `kaggle kernels topics show`
+
+Read a topic and its comments by numeric topic ID, optionally prefixed with
+the kernel handle. The trailing number here identifies a discussion.
+
+```bash
+kaggle kernels topics show owner/kernel-slug/12345
+kaggle k topics show 12345 --page-size 50
+```
+
+Both topic commands accept `--page-size` and `--page-token` for pagination.
