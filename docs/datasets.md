@@ -105,6 +105,7 @@ kaggle datasets download <DATASET> [options]
 *   `--unzip`: Unzip the downloaded file (deletes the .zip file afterwards). With `-f`, large files are served inside a zip archive of the same name, and this extracts the file from it.
 *   `-o, --force`: Force download, overwriting existing files.
 *   `-q, --quiet`: Suppress verbose output.
+*   `--max-download-rate <RATE>`: Limit the download to a positive whole number of bytes per second. Append `K`, `M`, or `G` for KiB, MiB, or GiB per second (for example, `350K`). Applies to dataset archives and single files; downloads are uncapped by default.
 
 **Examples:**
 

@@ -5935,7 +5935,18 @@ class KaggleApi:
         dataset = dataset or dataset_opt
         return self.dataset_status(dataset, format=format)
 
-    def dataset_download_file(self, dataset, file_name, path=None, force=False, quiet=True, licenses=[], unzip=False):
+    def dataset_download_file(
+        self,
+        dataset,
+        file_name,
+        path=None,
+        force=False,
+        quiet=True,
+        licenses=[],
+        unzip=False,
+        *,
+        max_download_rate=None,
+    ):
         """Download a single file for a dataset.
 
         Args:
@@ -5947,6 +5958,7 @@ class KaggleApi:
             licenses: a list of license names, e.g. ['CC0-1.0']
             unzip: if True, extract the file from the zip archive the server wraps large
                 files in, and delete the archive (default is False)
+            max_download_rate: optional download limit in bytes per second
         """
         if "/" in dataset:
             self.validate_dataset_string(dataset)
@@ -5975,14 +5987,17 @@ class KaggleApi:
 
         downloaded = force or self.download_needed(response, outfile, quiet, exact=bool(dataset_version_number))
         if downloaded:
-            self.download_file(response, outfile, kaggle.http_client(), quiet, not force)
+            rate_options = {} if max_download_rate is None else {"max_download_rate": max_download_rate}
+            self.download_file(response, outfile, kaggle.http_client(), quiet, not force, **rate_options)
 
         if unzip and _is_auto_compressed(outfile, file_name):
             _extract_and_remove_zip(outfile, os.path.dirname(outfile), unwrap_to=outfile[: -len(".zip")])
 
         return downloaded
 
-    def dataset_download_files(self, dataset, path=None, force=False, quiet=True, unzip=False, licenses=[]):
+    def dataset_download_files(
+        self, dataset, path=None, force=False, quiet=True, unzip=False, licenses=[], *, max_download_rate=None
+    ):
         """Downloads all files for a dataset.
 
         Args:
@@ -5992,6 +6007,7 @@ class KaggleApi:
             quiet: Suppress verbose output (default is True).
             unzip: If True, unzip files upon download (default is False).
             licenses: A list of license names, e.g. ['CC-BY-SA-4.0'].
+            max_download_rate: Optional download limit in bytes per second.
         """
         if dataset is None:
             raise ValueError("A dataset must be specified")
@@ -6012,7 +6028,8 @@ class KaggleApi:
 
         outfile = os.path.join(effective_path, dataset_slug + ".zip")
         if force or self.download_needed(response, outfile, quiet, exact=bool(dataset_version_number)):
-            self.download_file(response, outfile, kaggle.http_client(), quiet, not force)
+            rate_options = {} if max_download_rate is None else {"max_download_rate": max_download_rate}
+            self.download_file(response, outfile, kaggle.http_client(), quiet, not force, **rate_options)
 
         if unzip:
             _extract_and_remove_zip(outfile, effective_path)
@@ -6030,7 +6047,15 @@ class KaggleApi:
             print("License(s): %s" % (",".join(licenses)))
 
     def dataset_download_cli(
-        self, dataset, dataset_opt=None, file_name=None, path=None, unzip=False, force=False, quiet=False
+        self,
+        dataset,
+        dataset_opt=None,
+        file_name=None,
+        path=None,
+        unzip=False,
+        force=False,
+        quiet=False,
+        max_download_rate=None,
     ):
         """A client wrapper for dataset_download_files and dataset_download_file.
 
@@ -6045,6 +6070,7 @@ class KaggleApi:
             force: Force the download if the file already exists (default is False).
             quiet: Suppress verbose output (default is False).
             unzip: If True, unzip files upon download (default is False).
+            max_download_rate: Optional download limit in bytes per second.
         """
         dataset = dataset or dataset_opt
 
@@ -6065,11 +6091,14 @@ class KaggleApi:
         else:
             licenses = ["Error retrieving license. Please visit the Dataset URL to view license information."]
 
+        rate_options = {} if max_download_rate is None else {"max_download_rate": max_download_rate}
         if file_name is None:
-            self.dataset_download_files(dataset, path=path, unzip=unzip, force=force, quiet=quiet, licenses=licenses)
+            self.dataset_download_files(
+                dataset, path=path, unzip=unzip, force=force, quiet=quiet, licenses=licenses, **rate_options
+            )
         else:
             self.dataset_download_file(
-                dataset, file_name, path=path, force=force, quiet=quiet, licenses=licenses, unzip=unzip
+                dataset, file_name, path=path, force=force, quiet=quiet, licenses=licenses, unzip=unzip, **rate_options
             )
 
     def _upload_blob(
@@ -6607,7 +6636,17 @@ class KaggleApi:
         return part_size > 0
 
     def download_file(
-        self, response, outfile, http_client, quiet=True, resume=False, chunk_size=1048576, max_retries=5, timeout=300
+        self,
+        response,
+        outfile,
+        http_client,
+        quiet=True,
+        resume=False,
+        chunk_size=1048576,
+        max_retries=5,
+        timeout=300,
+        *,
+        max_download_rate: int | None = None,
     ):
         """Downloads a file to an output file, streaming in chunks with automatic retry on failure.
 
@@ -6627,7 +6666,13 @@ class KaggleApi:
             resume: Whether to resume an existing download.
             max_retries: Maximum number of retry attempts on network errors (default is 5).
             timeout: Timeout in seconds for each chunk read operation (default is 300).
+            max_download_rate: Optional download limit in bytes per second.
         """
+        if max_download_rate is not None:
+            if max_download_rate <= 0:
+                raise ValueError("max_download_rate must be positive")
+            # Pace reads in bursts of at most about a quarter second of data.
+            chunk_size = min(chunk_size, max(1, max_download_rate // 4))
 
         outpath = os.path.dirname(outfile)
         if not os.path.exists(outpath):
@@ -6769,22 +6814,24 @@ class KaggleApi:
                     with open(outfile, open_mode) as out:
                         # TODO: Delete this test after all API methods are converted.
                         if type(response).__name__ == "HTTPResponse":
-                            while True:
-                                data = response.read(chunk_size)
-                                if not data:
-                                    break
-                                out.write(data)
-                                out.flush()  # Ensure data is written to disk
-                                size_read += len(data)
-                                pbar.update(len(data))
+                            chunks = iter(lambda: response.read(chunk_size), b"")
                         else:
-                            for data in response.iter_content(chunk_size):
-                                if not data:
-                                    break
-                                out.write(data)
-                                out.flush()  # Ensure data is written to disk
-                                size_read += len(data)
-                                pbar.update(len(data))
+                            chunks = response.iter_content(chunk_size)
+                        started = time.monotonic() if max_download_rate is not None else 0.0
+                        for data in chunks:
+                            if not data:
+                                break
+                            out.write(data)
+                            out.flush()  # Ensure data is written to disk
+                            size_read += len(data)
+                            if max_download_rate is not None:
+                                delay = len(data) / max_download_rate - (time.monotonic() - started)
+                                if delay > 0:
+                                    time.sleep(delay)
+                            pbar.update(len(data))
+                            if max_download_rate is not None:
+                                # Time spent waiting on a slow read doesn't buy a future burst.
+                                started = time.monotonic()
 
                 # Download completed successfully
                 if not quiet:
