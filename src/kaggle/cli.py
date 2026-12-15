@@ -19,6 +19,7 @@ from __future__ import print_function
 
 import argparse
 import json
+import re
 import sys
 
 from requests.exceptions import HTTPError
@@ -83,6 +84,13 @@ class _DefaultListSubParsersAction(argparse._SubParsersAction):
                 first = present[0].option_strings[-1] if present[0].option_strings else present[0].dest
                 second = present[1].option_strings[-1] if present[1].option_strings else present[1].dest
                 parser.error(f"argument {second}: not allowed with argument {first}")
+
+
+def _parse_download_rate(value: str) -> int:
+    match = re.fullmatch(r"([0-9]+)([KMG]?)", value, re.IGNORECASE)
+    if match and (quantity := int(match[1])) > 0:
+        return quantity * 1024 ** {"": 0, "K": 1, "M": 2, "G": 3}[match[2].upper()]
+    raise argparse.ArgumentTypeError("expected a positive integer in bytes/s (optionally suffixed with K, M, or G)")
 
 
 def main() -> None:
@@ -1232,6 +1240,12 @@ def parse_datasets(subparsers) -> None:
     )
     parser_datasets_download_optional.add_argument(
         "-q", "--quiet", dest="quiet", action="store_true", help=Help.param_quiet
+    )
+    parser_datasets_download_optional.add_argument(
+        "--max-download-rate",
+        type=_parse_download_rate,
+        metavar="RATE",
+        help="Limit download speed in bytes/s; K, M and G are binary units (e.g. 350K).",
     )
     parser_datasets_download._action_groups.append(parser_datasets_download_optional)
     parser_datasets_download.set_defaults(func=api.dataset_download_cli)
