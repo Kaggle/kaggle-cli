@@ -2,7 +2,7 @@
 
 Use `kaggle competitions` or alias `kaggle c` to discover competitions, inspect
 and download competition files, submit predictions or code-kernel output, inspect
-submissions and leaderboards, and browse competition discussion topics.
+submissions and leaderboards, browse discussion topics, and host competitions.
 
 ## Prerequisites
 
@@ -25,12 +25,22 @@ kaggle competitions (alias: kaggle c)
 ├── submit
 ├── submissions
 ├── submission
+├── submission-limits
+├── submission-download
 ├── leaderboard
 ├── team-submissions
 ├── episodes
 ├── replay
 ├── logs
-├── pages
+├── pages {list, create, update, delete}
+├── init
+├── create
+├── hosts
+├── host-add
+├── data {update}
+├── settings {get, update}
+├── solution {create, status}
+├── launch
 ├── topics
 │   ├── list
 │   └── show
@@ -135,6 +145,19 @@ kaggle c download -w -o -q
 
 **Purpose:** Retrieve competition data for local training or analysis.
 
+## `kaggle competitions submission-limits`
+
+Check how many submissions you can make before uploading a file. The result
+includes today's count, the lifetime count, and the number still allowed today.
+A lifetime cap can reduce the remaining allowance.
+
+```bash
+kaggle competitions submission-limits titanic
+kaggle c submission-limits titanic --json
+```
+
+Omit the competition to use the configured default. Use `--json` in scripts.
+
 ## `kaggle competitions submit`
 
 Creates a competition submission from a local file or a kernel output file.
@@ -168,7 +191,8 @@ kaggle competitions submit titanic -f submission.csv -m "CI run" --wait 600
 
 **Notes:** On success the command prints `Submission ref: <ref>`; use it with
 `kaggle competitions submission <ref>`. `--sandbox` is intended for competition
-hosts/admins. Code competition submission uses `-k`, `-f`, and optional `-v`.
+hosts/admins. For code competitions, supply the kernel (`-k`), its version
+(`-v`), and the output file name (`-f`) together.
 
 ## `kaggle competitions submission`
 
@@ -215,6 +239,18 @@ kaggle competitions submissions titanic -v
 
 **Purpose:** Review submission status and scores.
 
+## `kaggle competitions submission-download`
+
+Download a submitted file by its numeric submission ref. Find the ref in the
+output of `competitions submit` or `competitions submissions`.
+
+```bash
+kaggle competitions submission-download 12345678 -p submissions
+```
+
+Use `-p, --path` to choose a folder, `-o, --force` to download even if the local
+copy looks current, and `-q, --quiet` to suppress progress.
+
 ## `kaggle competitions leaderboard`
 
 Views or downloads competition leaderboard data.
@@ -229,7 +265,8 @@ kaggle competitions leaderboard [COMPETITION] [options]
 
 - `-s, --show`: Show top leaderboard rows. Final standings once a competition has concluded.
 - `-d, --download`: Download the full leaderboard. Always the public leaderboard.
-- `--public`: Return the public leaderboard rather than the final one.
+- `--public` with `--show` selects the public leaderboard. On releases without
+  this flag (including 2.2.5), use `--download` to get the public standings.
 - `-p, --path <PATH>`: Download directory.
 - `--page-size <SIZE>`: Page size.
 - `--page-token <TOKEN>`: Page token.
@@ -361,12 +398,14 @@ kaggle competitions logs 987654 0 -p logs
 
 ## `kaggle competitions pages`
 
-Lists pages for a competition.
+List competition pages with `pages list <competition>` or the shorthand
+`pages <competition>`. If the CLI treats the slug as an invalid subcommand
+(as in 2.2.5), use `kaggle competitions pages -c titanic` to list pages.
 
 **Usage:**
 
 ```bash
-kaggle competitions pages [COMPETITION] [options]
+kaggle competitions pages list [COMPETITION] [options]
 ```
 
 **Options:**
@@ -381,10 +420,39 @@ kaggle competitions pages [COMPETITION] [options]
 
 ```bash
 kaggle competitions pages titanic
-kaggle competitions pages titanic --page-name rules --content
+kaggle competitions pages list titanic --page-name rules --content
+
+# Compatible with 2.2.5
+kaggle competitions pages -c titanic --page-name rules --content
 ```
 
 **Purpose:** Inspect competition page metadata or retrieve page content.
+
+## Hosting a Competition
+
+Use the following commands under `kaggle competitions` for host tasks.
+The [hosting guide](https://github.com/Kaggle/kaggle-cli/blob/main/docs/competition_creation.md)
+covers metadata fields, permissions, and launch requirements.
+
+CLI 2.2.5 has a parsing bug in `pages create`, `pages update`, and `pages delete`.
+Use a build that includes the [page parsing fix](https://github.com/Kaggle/kaggle-cli/pull/1258)
+for these three operations.
+
+| Task | Command |
+|---|---|
+| Generate `competition-metadata.json` and edit it before creation | `init ./my-comp` |
+| Create an unlaunched competition | `create -p ./my-comp` |
+| List hosts or grant host access | `hosts my-comp`, `host-add my-comp -u alice` |
+| Draft a page | `pages create my-comp --page-name rules -f rules.html` |
+| Publish or delete a page | `pages update my-comp --page-name rules --publish`, `pages delete my-comp --page-name rules` |
+| Upload participant data | `data update my-comp -p ./data -m "Initial release"` |
+| Upload the private scoring solution and check readiness | `solution create my-comp -p solution.csv`, `solution status my-comp` |
+| Inspect or change settings | `settings get my-comp --json`, `settings update my-comp -f settings.json` |
+| Schedule launch in UTC | `launch my-comp --at <UTC_TIMESTAMP>` |
+
+Replace `my-comp` with the slug returned by `create`. Keep the private solution
+outside the participant data folder. Use a future ISO 8601 time such as
+`2030-01-01T00:00:00Z`. Omitting `--at` launches immediately.
 
 ## Competition Discussion Commands
 

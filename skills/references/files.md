@@ -14,7 +14,7 @@ file API.
 
 ```text
 kaggle files
-└── upload | u
+└── upload
 ```
 
 ## `kaggle files upload`
@@ -44,7 +44,6 @@ kaggle files upload [options] <LOCAL_PATH> [LOCAL_PATH ...]
 kaggle files upload report.csv
 kaggle files upload -i experiments/run-1 output.csv metrics.json
 kaggle files upload --no-resume --no-compress local-directory
-kaggle files u -i scratch data.zip
 ```
 
 **Purpose:** Upload arbitrary local files to an inbox location.

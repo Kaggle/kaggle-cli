@@ -51,6 +51,8 @@ kaggle datasets list [options]
 - `-m, --mine`: Only your datasets.
 - `--user <USER>`: Datasets owned by a user or organization.
 - `-p, --page <PAGE>`: Page number.
+- `--page-size <SIZE>`: Number of datasets per page.
+- `--page-token <TOKEN>`: Continue from a previous page.
 - `--max-size <BYTES>`: Maximum dataset size.
 - `--min-size <BYTES>`: Minimum dataset size.
 - `-v, --csv`: Print CSV.
@@ -161,11 +163,12 @@ kaggle datasets create [options]
 - `-q, --quiet`: Suppress progress output.
 - `-t, --keep-tabular`: Do not convert tabular files to CSV.
 - `-r, --dir-mode <skip|zip|tar>`: Directory handling. Default `skip`.
+- `--ignore-patterns <PATTERN>`: Exclude matching files or directories. Repeat for multiple patterns.
 
 **Examples:**
 
 ```bash
-kaggle datasets create -p my-dataset -u -q -t -r skip
+kaggle datasets create -p my-dataset -t -r skip --ignore-patterns "*.tmp"
 ```
 
 **Purpose:** Upload local files and metadata to create a Kaggle dataset.
@@ -187,6 +190,7 @@ kaggle datasets version -m <MESSAGE> [options]
 - `-q, --quiet`: Suppress progress output.
 - `-t, --keep-tabular`: Do not convert tabular files to CSV.
 - `-r, --dir-mode <skip|zip|tar>`: Directory handling. Default `skip`.
+- `--ignore-patterns <PATTERN>`: Exclude matching files or directories. Repeat for multiple patterns.
 - `-d, --delete-old-versions`: Delete old versions of this dataset.
 
 **Examples:**
@@ -250,7 +254,7 @@ kaggle d status owner/dataset --format json
 
 ## `kaggle datasets delete`
 
-Deletes a dataset.
+Deletes the entire dataset. Use `owner/dataset-slug` without a version number.
 
 **Usage:**
 
