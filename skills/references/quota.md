@@ -27,7 +27,7 @@ kaggle quota [options]
 **Options:**
 
 - `-v, --csv`: Print CSV instead of table.
-- `--format <FORMAT>` selects `csv`, `table`, or `json`.
+- `--format <FORMAT>`: Select `csv`, `table`, or `json`.
 
 **Examples:**
 

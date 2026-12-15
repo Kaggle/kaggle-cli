@@ -163,7 +163,7 @@ kaggle datasets create [options]
 - `-q, --quiet`: Suppress progress output.
 - `-t, --keep-tabular`: Do not convert tabular files to CSV.
 - `-r, --dir-mode <skip|zip|tar>`: Directory handling. Default `skip`.
-- `--ignore-patterns <PATTERN>` excludes matching files or directories. Repeat for multiple patterns.
+- `--ignore-patterns <PATTERN>`: Exclude matching files or directories. Repeat for multiple patterns.
 
 **Examples:**
 
@@ -190,7 +190,7 @@ kaggle datasets version -m <MESSAGE> [options]
 - `-q, --quiet`: Suppress progress output.
 - `-t, --keep-tabular`: Do not convert tabular files to CSV.
 - `-r, --dir-mode <skip|zip|tar>`: Directory handling. Default `skip`.
-- `--ignore-patterns <PATTERN>` excludes matching files or directories. Repeat for multiple patterns.
+- `--ignore-patterns <PATTERN>`: Exclude matching files or directories. Repeat for multiple patterns.
 - `-d, --delete-old-versions`: Delete old versions of this dataset.
 
 **Examples:**

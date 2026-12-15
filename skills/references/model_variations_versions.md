@@ -63,7 +63,7 @@ kaggle models variations versions create <MODEL_VARIATION> [options]
 - `-n, --version-notes <NOTES>`: Version notes.
 - `-q, --quiet`: Suppress progress output.
 - `-r, --dir-mode <skip|zip|tar>`: Directory handling. Default `skip`.
-- `--ignore-patterns <PATTERN>` excludes matching files or directories. Repeat for multiple patterns.
+- `--ignore-patterns <PATTERN>`: Exclude matching files or directories. Repeat for multiple patterns.
 
 **Examples:**
 

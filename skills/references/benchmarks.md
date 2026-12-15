@@ -634,9 +634,13 @@ kaggle benchmarks topics show owner/my-benchmark 12345
 
 ## Task Name Normalization
 
-Use `my-task` for your own task or specify the owner explicitly, as in
-`kaggle b t status owner/my-task`. The CLI preserves the slash when it
-normalizes task names to URL-safe slugs.
+For `run`, `status`, `download`, `log`, and `publish`, use `my-task` for your
+own task or `owner/my-task` to specify an owner. The CLI normalizes each
+segment and preserves the slash.
+
+For `push`, pass only the bare task name (`my-task`). The CLI normalizes
+`owner/my-task` to `owner-my-task`, which fails validation against
+`@task(name="My Task")`.
 
 - `my_task` → `my-task`
 - `My Test Task` → `my-test-task`
