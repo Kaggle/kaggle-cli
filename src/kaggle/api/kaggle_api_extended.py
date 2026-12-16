@@ -5935,7 +5935,9 @@ class KaggleApi:
         dataset = dataset or dataset_opt
         return self.dataset_status(dataset, format=format)
 
-    def dataset_download_file(self, dataset, file_name, path=None, force=False, quiet=True, licenses=[], unzip=False):
+    def dataset_download_file(
+        self, dataset, file_name, path=None, force=False, quiet=True, licenses=[], unzip=False, download_notice=None
+    ):
         """Download a single file for a dataset.
 
         Args:
@@ -5947,6 +5949,7 @@ class KaggleApi:
             licenses: a list of license names, e.g. ['CC0-1.0']
             unzip: if True, extract the file from the zip archive the server wraps large
                 files in, and delete the archive (default is False)
+            download_notice: optional server-provided notice to display before downloading
         """
         if "/" in dataset:
             self.validate_dataset_string(dataset)
@@ -5961,7 +5964,9 @@ class KaggleApi:
         else:
             effective_path = path
 
-        self._print_dataset_url_and_license(owner_slug, dataset_slug, dataset_version_number, licenses)
+        self._print_dataset_url_and_license(
+            owner_slug, dataset_slug, dataset_version_number, licenses, download_notice=download_notice
+        )
 
         with self.build_kaggle_client() as kaggle:
             request = ApiDownloadDatasetRequest()
@@ -5982,7 +5987,9 @@ class KaggleApi:
 
         return downloaded
 
-    def dataset_download_files(self, dataset, path=None, force=False, quiet=True, unzip=False, licenses=[]):
+    def dataset_download_files(
+        self, dataset, path=None, force=False, quiet=True, unzip=False, licenses=[], download_notice=None
+    ):
         """Downloads all files for a dataset.
 
         Args:
@@ -5992,6 +5999,7 @@ class KaggleApi:
             quiet: Suppress verbose output (default is True).
             unzip: If True, unzip files upon download (default is False).
             licenses: A list of license names, e.g. ['CC-BY-SA-4.0'].
+            download_notice: Optional server-provided notice to display before downloading.
         """
         if dataset is None:
             raise ValueError("A dataset must be specified")
@@ -6001,7 +6009,9 @@ class KaggleApi:
         else:
             effective_path = path
 
-        self._print_dataset_url_and_license(owner_slug, dataset_slug, dataset_version_number, licenses)
+        self._print_dataset_url_and_license(
+            owner_slug, dataset_slug, dataset_version_number, licenses, download_notice=download_notice
+        )
 
         with self.build_kaggle_client() as kaggle:
             request = ApiDownloadDatasetRequest()
@@ -6017,7 +6027,9 @@ class KaggleApi:
         if unzip:
             _extract_and_remove_zip(outfile, effective_path)
 
-    def _print_dataset_url_and_license(self, owner_slug, dataset_slug, dataset_version_number, licenses):
+    def _print_dataset_url_and_license(
+        self, owner_slug, dataset_slug, dataset_version_number, licenses, download_notice=None
+    ):
         if dataset_version_number is None:
             print("Dataset URL: https://www.kaggle.com/datasets/%s/%s" % (owner_slug, dataset_slug))
         else:
@@ -6028,6 +6040,9 @@ class KaggleApi:
 
         if len(licenses) > 0:
             print("License(s): %s" % (",".join(licenses)))
+
+        if download_notice:
+            print("Notice: %s" % download_notice)
 
     def dataset_download_cli(
         self, dataset, dataset_opt=None, file_name=None, path=None, unzip=False, force=False, quiet=False
@@ -6048,15 +6063,19 @@ class KaggleApi:
         """
         dataset = dataset or dataset_opt
 
-        owner_slug, dataset_slug, _ = self.split_dataset_string(dataset)
+        owner_slug, dataset_slug, dataset_version_number = self.split_dataset_string(dataset)
         request = ApiGetDatasetMetadataRequest()
         request.owner_slug = owner_slug
         request.dataset_slug = dataset_slug
+        if dataset_version_number and hasattr(request, "dataset_version_number"):
+            request.dataset_version_number = int(dataset_version_number)
         with self.build_kaggle_client() as kaggle:
             response = kaggle.datasets.dataset_api_client.get_dataset_metadata(request)
             if response.error_message:
                 raise Exception(response.error_message)
             metadata = response.info
+            raw_notice = getattr(response, "download_notice", None)
+            download_notice = raw_notice if isinstance(raw_notice, str) and raw_notice else None
 
         if metadata and metadata.licenses:
             # license_objs format is like: [{ 'name': 'CC0-1.0' }]
@@ -6066,10 +6085,25 @@ class KaggleApi:
             licenses = ["Error retrieving license. Please visit the Dataset URL to view license information."]
 
         if file_name is None:
-            self.dataset_download_files(dataset, path=path, unzip=unzip, force=force, quiet=quiet, licenses=licenses)
+            self.dataset_download_files(
+                dataset,
+                path=path,
+                unzip=unzip,
+                force=force,
+                quiet=quiet,
+                licenses=licenses,
+                download_notice=download_notice,
+            )
         else:
             self.dataset_download_file(
-                dataset, file_name, path=path, force=force, quiet=quiet, licenses=licenses, unzip=unzip
+                dataset,
+                file_name,
+                path=path,
+                force=force,
+                quiet=quiet,
+                licenses=licenses,
+                unzip=unzip,
+                download_notice=download_notice,
             )
 
     def _upload_blob(
