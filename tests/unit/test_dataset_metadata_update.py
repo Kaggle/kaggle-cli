@@ -188,6 +188,114 @@ class TestDatasetMetadataUpdate(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.api.dataset_metadata_update("owner/dataset", self.temp_dir)
 
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_metadata_update_maps_short_license_names_to_api_names(self, mock_build):
+        # Short license names accepted by `datasets create` must be mapped to the exact
+        # names expected by UpdateDatasetMetadata (LicenseConstants.ApiNameToId).
+        cases = {
+            "CC-BY-4.0": "Attribution 4.0 International (CC BY 4.0)",
+            "CC-BY-NC-4.0": "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)",
+            "PDDL": "ODC Public Domain Dedication and Licence (PDDL)",
+            "CC-BY-3.0": "Attribution 3.0 Unported (CC BY 3.0)",
+            "CC-BY-3.0-IGO": "Attribution 3.0 IGO (CC BY 3.0 IGO)",
+            "US-Government-Works": "U.S. Government Works",
+            "CC-BY-NC-SA-3.0-IGO": "Attribution-NonCommercial-ShareAlike 3.0 IGO (CC BY-NC-SA 3.0 IGO)",
+            "CDLA-Permissive-1.0": "Community Data License Agreement - Permissive - Version 1.0",
+            "CDLA-Sharing-1.0": "Community Data License Agreement - Sharing - Version 1.0",
+            "CC-BY-ND-4.0": "Attribution-NoDerivatives 4.0 International (CC BY-ND 4.0)",
+            "CC-BY-NC-ND-4.0": "Attribution-NonCommercial-NoDerivatives 4.0 International (CC BY-NC-ND 4.0)",
+            "ODC-BY-1.0": "ODC Attribution License (ODC-By)",
+            "LGPL-3.0": "GNU Lesser General Public License 3.0",
+            "AGPL-3.0": "GNU Affero General Public License 3.0",
+            "FDL-1.3": "GNU Free Documentation License 1.3",
+            "EU-ODP-Legal-Notice": "EU ODP Legal Notice",
+            "apache-2.0": "apache-2.0",
+            "GPL-3.0": "GPL-3.0",
+        }
+        mock_kaggle = MagicMock()
+        mock_kaggle.datasets.dataset_api_client.update_dataset_metadata.return_value = MagicMock(errors=[])
+        mock_build.return_value.__enter__ = MagicMock(return_value=mock_kaggle)
+        mock_build.return_value.__exit__ = MagicMock(return_value=False)
+
+        for short_name, expected_name in cases.items():
+            with self.subTest(short_name=short_name):
+                mock_kaggle.datasets.dataset_api_client.update_dataset_metadata.reset_mock()
+                meta_file = os.path.join(self.temp_dir, "dataset-metadata.json")
+                with open(meta_file, "w") as f:
+                    json.dump({"title": "New Title", "licenses": [{"name": short_name}]}, f)
+
+                self.api.dataset_metadata_update("owner/dataset", self.temp_dir)
+
+                request = mock_kaggle.datasets.dataset_api_client.update_dataset_metadata.call_args[0][0]
+                self.assertEqual([lic.name for lic in request.settings.licenses], [expected_name])
+
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_metadata_update_normalizes_license_name_case(self, mock_build):
+        # CreateDataset matches short names case-insensitively, whereas UpdateDatasetMetadata's
+        # ApiNameToId dictionary is case-sensitive.
+        cases = {
+            "cc-by-4.0": "Attribution 4.0 International (CC BY 4.0)",
+            "cc0-1.0": "CC0-1.0",
+            "CC-BY-SA-4.0": "CC-BY-SA-4.0",
+            "cc-by-sa-4.0": "CC-BY-SA-4.0",
+            "cc-by-sa-3.0": "CC-BY-SA-3.0",
+            "cc-by-nc-sa-4.0": "CC-BY-NC-SA-4.0",
+            "dbcl-1.0": "DbCL-1.0",
+            "odbl-1.0": "ODbL-1.0",
+            "gpl-2.0": "GPL-2.0",
+            "gpl-3.0": "GPL-3.0",
+            "REDDIT-API": "reddit-api",
+            "WORLD-BANK": "world-bank",
+            "mit": "MIT",
+        }
+        mock_kaggle = MagicMock()
+        mock_kaggle.datasets.dataset_api_client.update_dataset_metadata.return_value = MagicMock(errors=[])
+        mock_build.return_value.__enter__ = MagicMock(return_value=mock_kaggle)
+        mock_build.return_value.__exit__ = MagicMock(return_value=False)
+
+        for input_name, expected_name in cases.items():
+            with self.subTest(input_name=input_name):
+                mock_kaggle.datasets.dataset_api_client.update_dataset_metadata.reset_mock()
+                meta_file = os.path.join(self.temp_dir, "dataset-metadata.json")
+                with open(meta_file, "w") as f:
+                    json.dump({"title": "New Title", "licenses": [{"name": input_name}]}, f)
+
+                self.api.dataset_metadata_update("owner/dataset", self.temp_dir)
+
+                request = mock_kaggle.datasets.dataset_api_client.update_dataset_metadata.call_args[0][0]
+                self.assertEqual([lic.name for lic in request.settings.licenses], [expected_name])
+
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_metadata_update_passes_through_display_and_unknown_license_names(self, mock_build):
+        # Full display names (as downloaded by `datasets metadata`), DB abbreviations, and
+        # unrecognized names pass through untouched so server validation remains authoritative.
+        passthrough_names = [
+            "Attribution 4.0 International (CC BY 4.0)",
+            "CC BY 4.0",
+            "RAIL",
+            "not-a-license",
+        ]
+        mock_kaggle = MagicMock()
+        mock_kaggle.datasets.dataset_api_client.update_dataset_metadata.return_value = MagicMock(errors=[])
+        mock_build.return_value.__enter__ = MagicMock(return_value=mock_kaggle)
+        mock_build.return_value.__exit__ = MagicMock(return_value=False)
+
+        for name in passthrough_names:
+            with self.subTest(name=name):
+                mock_kaggle.datasets.dataset_api_client.update_dataset_metadata.reset_mock()
+                meta_file = os.path.join(self.temp_dir, "dataset-metadata.json")
+                with open(meta_file, "w") as f:
+                    json.dump({"title": "New Title", "licenses": [{"name": name}]}, f)
+
+                self.api.dataset_metadata_update("owner/dataset", self.temp_dir)
+
+                request = mock_kaggle.datasets.dataset_api_client.update_dataset_metadata.call_args[0][0]
+                self.assertEqual([lic.name for lic in request.settings.licenses], [name])
+
+    def test_new_license_handles_none_name(self):
+        lic = KaggleApi._new_license(None)
+        self.assertEqual(lic.name, "")
+
     def test_process_column_has_description_uses_description(self):
         col_dict = {"name": "col", "description": "desc", "type": "string"}
         processed = self.api.process_column(col_dict)
