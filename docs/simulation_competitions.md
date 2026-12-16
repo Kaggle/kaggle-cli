@@ -173,7 +173,7 @@ Here's a typical workflow for iterating on a simulation competition agent:
 kaggle competitions download connectx -p connectx-data
 
 # Skim discussion topics for tips before iterating
-kaggle competitions topics connectx -s top
+kaggle competitions topics list connectx -s top
 kaggle competitions topic-messages connectx <topic-id>
 
 # Submit your agent (single file)
