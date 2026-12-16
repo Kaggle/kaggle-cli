@@ -89,6 +89,24 @@ class TestKernelAccessDenied(unittest.TestCase):
         self.assert_helpful(str(ctx.exception), "bob/my-notebook", account="the account in your credentials")
 
     @patch.object(KaggleApi, "build_kaggle_client")
+    def test_bare_slug_without_a_configured_username_has_no_leading_slash(self, mock_client):
+        self.api.config_values = {}
+        mock_client.return_value = _client_raising("get_kernel_session_status")
+        with patch.object(KaggleApi, "get_config_value", return_value=None):
+            with self.assertRaises(ValueError) as ctx:
+                self.api.kernels_status("my-notebook")
+        message = str(ctx.exception)
+        self.assertNotIn("'/my-notebook'", message)
+        self.assert_helpful(message, "my-notebook", account="the account in your credentials")
+
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_versioned_reference_keeps_the_version(self, mock_client):
+        mock_client.return_value = _client_raising("list_kernel_session_output")
+        with self.assertRaises(ValueError) as ctx:
+            self.api.kernels_output("bob/my-notebook/3", path=".", quiet=True)
+        self.assert_helpful(str(ctx.exception), "bob/my-notebook/3")
+
+    @patch.object(KaggleApi, "build_kaggle_client")
     def test_other_http_errors_are_not_rewritten(self, mock_client):
         mock_client.return_value = _client_raising("get_kernel_session_status", status=500)
         with self.assertRaises(HTTPError):

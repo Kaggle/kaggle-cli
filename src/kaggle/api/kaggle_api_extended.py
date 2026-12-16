@@ -7800,17 +7800,27 @@ class KaggleApi:
         else:
             print("Source code downloaded to " + effective_path)
 
-    def _kernel_access_denied_error(self, owner_slug: str, kernel_slug: str, action: str = "access") -> ValueError:
+    def _kernel_access_denied_error(
+        self,
+        owner_slug: str,
+        kernel_slug: str,
+        version: Optional[str] = None,
+        action: str = "access",
+    ) -> ValueError:
         """Build the error for a 401/403 answer to a kernel request.
 
         The API gives the same answer for a slug that does not exist and for a notebook the caller is not
         allowed to see, so the message names the kernel as it was resolved (a bare slug is resolved to the
-        configured user) and the account the request was made as, and lists both causes.
+        configured user, and a version given in the reference is kept) and the account the request was made
+        as, and lists both causes.
         """
         user = (getattr(self, "config_values", None) or {}).get(self.CONFIG_NAME_USER)
         account = f"'{user}'" if user else "the account in your credentials"
+        kernel_ref = f"{owner_slug}/{kernel_slug}" if owner_slug else kernel_slug
+        if version:
+            kernel_ref = f"{kernel_ref}/{version}"
         return ValueError(
-            f"Cannot {action} kernel '{owner_slug}/{kernel_slug}' (Permission 'kernels.get' was denied). "
+            f"Cannot {action} kernel '{kernel_ref}' (Permission 'kernels.get' was denied). "
             "Either no notebook has this slug or your account may not see it. "
             "Check the slug against the notebook URL (kaggle.com/code/OWNER/KERNEL-SLUG); for a benchmark task, "
             "the benchmark_task_slug from get_benchmark_leaderboard can differ from it, so use the URL. "
@@ -7876,7 +7886,7 @@ class KaggleApi:
                 response = kaggle.kernels.kernels_api_client.list_kernel_session_output(request)
             except HTTPError as e:
                 if e.response.status_code in (401, 403):
-                    raise self._kernel_access_denied_error(owner_slug, kernel_slug)
+                    raise self._kernel_access_denied_error(owner_slug, kernel_slug, version)
                 raise
             token = response.next_page_token
 
@@ -7989,7 +7999,7 @@ class KaggleApi:
                 return kaggle.kernels.kernels_api_client.get_kernel_session_status(request)
             except HTTPError as e:
                 if e.response.status_code in (401, 403):
-                    raise self._kernel_access_denied_error(owner_slug, kernel_slug)
+                    raise self._kernel_access_denied_error(owner_slug, kernel_slug, version)
                 raise
 
     def kernels_status_cli(self, kernel, kernel_opt=None):
@@ -8033,7 +8043,7 @@ class KaggleApi:
                 response = kaggle.kernels.kernels_api_client.list_kernel_session_output(request)
             except HTTPError as e:
                 if e.response.status_code in (401, 403):
-                    raise self._kernel_access_denied_error(owner_slug, kernel_slug)
+                    raise self._kernel_access_denied_error(owner_slug, kernel_slug, version)
                 raise
         return response.log or ""
 
@@ -8078,7 +8088,7 @@ class KaggleApi:
                 response.raise_for_status()
             except HTTPError as e:
                 if e.response is not None and e.response.status_code in (401, 403):
-                    raise self._kernel_access_denied_error(owner_slug, kernel_slug, action="stream logs for")
+                    raise self._kernel_access_denied_error(owner_slug, kernel_slug, version, action="stream logs for")
                 raise
 
             try:
