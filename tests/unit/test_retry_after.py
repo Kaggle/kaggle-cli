@@ -8,6 +8,7 @@ that the retry logic respects the Retry-After header.
 import unittest
 from typing import Any, cast
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from unittest.mock import MagicMock, patch
 
 import urllib3.exceptions as urllib3_exceptions
@@ -73,8 +74,8 @@ class TestGetRetryAfterDelay(unittest.TestCase):
         self.assertAlmostEqual(delay, 0.0)
 
     def test_parses_http_date(self):
-        future = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=60)
-        date_str = future.strftime("%a, %d %b %Y %H:%M:%S GMT")
+        future = datetime.now(timezone.utc) + timedelta(seconds=60)
+        date_str = format_datetime(future, usegmt=True)
         response = self._make_response(date_str)
         delay = KaggleApi._get_retry_after_delay(response)
         assert delay is not None
@@ -82,8 +83,8 @@ class TestGetRetryAfterDelay(unittest.TestCase):
         self.assertAlmostEqual(delay, 60.0, delta=2.0)
 
     def test_past_http_date_clamped_to_zero(self):
-        past = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=60)
-        date_str = past.strftime("%a, %d %b %Y %H:%M:%S GMT")
+        past = datetime.now(timezone.utc) - timedelta(seconds=60)
+        date_str = format_datetime(past, usegmt=True)
         response = self._make_response(date_str)
         delay = KaggleApi._get_retry_after_delay(response)
         assert delay is not None
@@ -91,6 +92,10 @@ class TestGetRetryAfterDelay(unittest.TestCase):
 
     def test_returns_none_for_garbage(self):
         response = self._make_response("not-a-number-or-date")
+        self.assertIsNone(KaggleApi._get_retry_after_delay(response))
+
+    def test_returns_none_for_out_of_range_year(self):
+        response = self._make_response("Fri, 03 Nov 999999999999 22:06:42 GMT")
         self.assertIsNone(KaggleApi._get_retry_after_delay(response))
 
 
