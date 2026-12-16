@@ -280,7 +280,7 @@ class TestDatasetDownloadNotice(unittest.TestCase):
 
     NOTICE = (
         "This dataset contains community-uploaded medical or health-related data that has not been "
-        "independently verified by Kaggle. Please review data quality and provenance before use."
+        "independently verified. Please review data quality and provenance before use."
     )
 
     def setUp(self):
