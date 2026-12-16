@@ -99,7 +99,7 @@ kaggle datasets download <DATASET> [options]
 
 **Options:**
 
-*   `-f, --file <FILE_NAME>`: Specific file to download (downloads all if not specified). A file inside a folder, such as `train/labels.csv`, keeps that folder under the download path.
+*   `-f, --file <FILE_NAME>`: Download one file (e.g. `train/labels.csv`) or end the path with `/` to include all files in a folder and its subfolders (e.g. `train/`). Both keep the folder structure under the download path. Omit this option to download the full dataset.
 *   `-p, --path <PATH>`: Folder to download files to (defaults to current directory).
 *   `-w, --wp`: Download files to the current working path.
 *   `--unzip`: Unzip the downloaded file (deletes the .zip file afterwards). With `-f`, large files are served inside a zip archive of the same name, and this extracts the file from it.
@@ -136,6 +136,12 @@ kaggle datasets download <DATASET> [options]
 
     ```bash
     kaggle datasets download mlg-ulb/creditcardfraud -f creditcard.csv -p data --unzip
+    ```
+
+6.  Download the `WICAgencies2014ytd/` folder into `data/WICAgencies2014ytd/`. The CLI lists only this folder and its subfolders. It downloads each file separately and keeps completed files if a later request fails. An empty or missing folder returns an error.
+
+    ```bash
+    kaggle datasets download jpmiller/publicassistance -f WICAgencies2014ytd/ -p data
     ```
 
 **Purpose:**
