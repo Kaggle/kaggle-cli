@@ -279,8 +279,8 @@ class TestDownloadNeeded(unittest.TestCase):
 class TestDatasetDownloadNotice(unittest.TestCase):
 
     NOTICE = (
-        "This dataset contains community-uploaded medical or health-related data that has not been "
-        "independently verified. Please review data quality and provenance before use."
+        "This dataset contains community-uploaded medical or health-related data. "
+        "Please review data quality and provenance before use."
     )
 
     def setUp(self):
