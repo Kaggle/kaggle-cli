@@ -92,6 +92,7 @@ from kagglesdk.competitions.types.competition_api_service import (
     ApiGetSubmissionRequest,
     ApiSubmission,
     ApiListSubmissionsRequest,
+    ApiListSubmissionsResponse,
     ApiGetSubmissionLimitsRequest,
     ApiSubmissionLimits,
     ApiListTeamPublicSubmissionsRequest,
@@ -2776,15 +2777,33 @@ class KaggleApi:
         Returns:
             Union[listApiSubmission, None, None]:
         """
+        response = self._list_submissions(competition, group, sort, page_number, page_token, page_size)
+        result: list[ApiSubmission | None] | None = response.submissions
+        return result
+
+    def _list_submissions(
+        self,
+        competition: str,
+        group: SubmissionGroup = SubmissionGroup.SUBMISSION_GROUP_ALL,
+        sort: SubmissionSortBy = SubmissionSortBy.SUBMISSION_SORT_BY_DATE,
+        page_number: int = -1,
+        page_token: str = "",
+        page_size: int = 20,
+    ) -> ApiListSubmissionsResponse:
+        """Gets one page of submissions for a competition, with the token for the next page.
+
+        Takes the same arguments as competition_submissions, which returns only the submissions.
+
+        Returns:
+            ApiListSubmissionsResponse: the submissions and next_page_token, which is empty on the last page.
+        """
         with self.build_kaggle_client() as kaggle:
             request = ApiListSubmissionsRequest()
             request.competition_name = competition
             request.group = group
             request.sort_by = sort
             self._set_paging(request, page_size, page_token, page_number)
-            response = kaggle.competitions.competition_api_client.list_submissions(request)
-            result: list[ApiSubmission | None] | None = response.submissions
-            return result
+            return kaggle.competitions.competition_api_client.list_submissions(request)
 
     def competition_submissions_cli(
         self,
@@ -2818,9 +2837,15 @@ class KaggleApi:
         if competition is None:
             raise ValueError("No competition specified")
         else:
-            submissions = self.competition_submissions(
-                competition, page_number=page, page_token=page_token, page_size=page_size
-            )
+            response = self._list_submissions(competition, page_number=page, page_token=page_token, page_size=page_size)
+            if response.next_page_token:
+                # CSV and JSON are parsed from stdout, so the token goes to stderr for those.
+                is_table = self._get_output_format(csv_display, output_format) == OutputFormat.TABLE
+                print(
+                    "Next Page Token = {}".format(response.next_page_token),
+                    file=sys.stdout if is_table else sys.stderr,
+                )
+            submissions = response.submissions
             if submissions:
                 self.print_results(
                     submissions,

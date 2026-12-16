@@ -226,8 +226,8 @@ kaggle competitions submissions [COMPETITION] [options]
 
 **Options:**
 
-- `--page-size <SIZE>`: Page size.
-- `--page-token <TOKEN>`: Page token.
+- `--page-size <SIZE>`: Page size (max 200).
+- `--page-token <TOKEN>`: Page token. Printed as `Next Page Token = <TOKEN>` when there are more submissions, on stderr with `-v` or `--format csv`/`json`.
 - `-v, --csv`: Print CSV.
 - `-q, --quiet`: Suppress extra output.
 
@@ -235,6 +235,7 @@ kaggle competitions submissions [COMPETITION] [options]
 
 ```bash
 kaggle competitions submissions titanic -v
+kaggle competitions submissions titanic --page-token <TOKEN>
 ```
 
 **Purpose:** Review submission status and scores.

@@ -257,14 +257,23 @@ kaggle competitions submissions <COMPETITION> [options]
 **Options:**
 
 *   `-v, --csv`: Print results in CSV format.
+*   `--format`: Output format (`csv`, `table`, `json`, or a field projection). See [output_format.md](./output_format.md).
 *   `-q, --quiet`: Suppress verbose output.
+*   `--page-size <PAGE_SIZE>`: Number of submissions to show on a page (max: 200).
+*   `--page-token <PAGE_TOKEN>`: Page token for results paging. When there are more submissions, the command prints `Next Page Token = <PAGE_TOKEN>`, on stderr with `-v` or `--format csv`/`json` so that the output stays parseable.
 
-**Example:**
+**Examples:**
 
 Show submissions for "house-prices-advanced-regression-techniques" in CSV format, quietly:
 
 ```bash
 kaggle competitions submissions house-prices-advanced-regression-techniques -v -q
+```
+
+Show the next page, using the token printed with the previous one:
+
+```bash
+kaggle competitions submissions house-prices-advanced-regression-techniques --page-token <PAGE_TOKEN>
 ```
 
 **Purpose:**
