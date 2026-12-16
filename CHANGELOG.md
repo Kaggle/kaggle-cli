@@ -3,8 +3,19 @@ Changelog
 
 ### Next
 
+### 2.2.6
+
 * Make the "Permission 'kernels.get' was denied" error of `kaggle kernels status`, `output` and `logs` fit every notebook. It said the most likely cause was the benchmark leaderboard's `benchmark_task_slug`, which only applies to benchmark tasks. It now says the slug either matches no notebook or names one the account may not see, shows the kernel as resolved (a bare slug is resolved to the configured user), and names the account the request was made as
 * Print the next page token in `kaggle competitions submissions` when there are more submissions. The command took `--page-token` but never printed a token, so only the first page could be listed, at most 200 submissions. With `-v` or `--format csv`/`json` the token goes to stderr so the output stays parseable
+* Print a stderr hint pointing to `-f` when `kaggle kernels logs` finds no saved log (e.g., while a session is queued or running)
+* Display any server-provided `download_notice` below `License(s):` during `kaggle datasets download`, forward `dataset_version_number` to `ApiGetDatasetMetadataRequest` for version-pinned downloads, and bump `kagglesdk` to `>= 0.1.40`
+* Fix `kaggle competitions pages` positional competition argument parsing (`pages <comp>`, `pages list <comp>`, `pages create/update/delete <comp> ...`) and fix a stray quote / double space in CLI help text
+* Harden dataset cover image header parsing and narrow-crop guard in `kaggle datasets metadata --update`
+* Download the requested version in `kaggle datasets download` and `kaggle models instances versions download` when another copy is already on disk, and decode URL-encoded filenames when resolving download paths
+* Exit non-zero when dataset, kernel, and model write commands fail
+* Keep `kaggle kernels pull` from overwriting another kernel's local code file when pulling into a directory with an existing `kernel-metadata.json`
+* Validate credential formats upfront in `kaggle.json` and `access_token` (`KAGGLE_API_TOKEN`) with actionable error messages, and re-prompt on invalid confirmation answers instead of cancelling
+* Restrict `kaggle kernels push` to Python (`python`) and drop removed R/Julia push options from docs; document `owner/dataset-name/version-number` in `datasets files` / `datasets download` help, fix forums/competitions topics doc examples, and refresh Kaggle CLI skill docs
 * Download the requested version in `kaggle kernels output <owner>/<kernel>/<version>` when the folder already holds a newer copy of an output file. It printed "Skipping, found more recently modified local copy" and kept the file on disk, which could be another version's output
 * Cache the username of a `KGAT_` access token (from `~/.kaggle/access_token` or `KAGGLE_API_TOKEN`) in `access_token_cache.json` in the Kaggle config directory, so commands no longer call `OAuthService/IntrospectToken` on every run. The cache is keyed by a SHA-256 hash of the token, so it never holds the token itself, and a replaced token is looked up again. Entries are dropped after 24 hours, when the token expires, or when the server rejects the token with a 401
 * Read metadata files (`dataset-metadata.json`, `kernel-metadata.json`, `model-metadata.json`, ...) and `kaggle benchmarks tasks push` task files as UTF-8 on every platform, with or without a BOM. On Windows they were read in the ANSI code page, so non-ASCII text was garbled or the command failed with `UnicodeDecodeError`. A file in another encoding now raises "<file> is not UTF-8 encoded, please re-save it as UTF-8"
