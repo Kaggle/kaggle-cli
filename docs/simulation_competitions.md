@@ -174,7 +174,7 @@ kaggle competitions download connectx -p connectx-data
 
 # Skim discussion topics for tips before iterating
 kaggle competitions topics list connectx -s top
-kaggle competitions topic-messages connectx <topic-id>
+kaggle competitions topics show connectx <topic-id>
 
 # Submit your agent (single file)
 kaggle competitions submit connectx -f main.py -m "v1"
