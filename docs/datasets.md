@@ -14,7 +14,7 @@ kaggle datasets list [options]
 
 **Options:**
 
-*   `--sort-by <SORT_BY>`: Sort results. Valid options: `hottest`, `votes`, `updated`, `active` (default: `hottest`).
+*   `--sort-by <SORT_BY>` sorts results by `hottest` (default), `votes`, `updated`, `active`, `published`, or `usability`.
 *   `--size <SIZE_CATEGORY>`: DEPRECATED. Use `--min-size` and `--max-size`.
 *   `--file-type <FILE_TYPE>`: Filter by file type. Valid options: `all`, `csv`, `sqlite`, `json`, `bigQuery`.
 *   `--license <LICENSE_NAME>`: Filter by license. Valid options: `all`, `cc`, `gpl`, `odb`, `other`.

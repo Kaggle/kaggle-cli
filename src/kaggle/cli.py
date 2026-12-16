@@ -3045,9 +3045,7 @@ options a specific command accepts."""
         "(https://github.com/Kaggle/kaggle-cli/blob/main/docs/datasets_metadata.md). "
         "Defaults to current working directory"
     )
-    param_dataset_sort_by = (
-        "Sort list results. Default is 'hottest'. Valid options are " "'hottest', 'votes', 'updated', and 'active'"
-    )
+    param_dataset_sort_by = "Sort results by " + ", ".join(KaggleApi.valid_dataset_sort_bys) + " (default: hottest)"
     param_dataset_size = "DEPRECATED. Please use --max-size and --min-size to filter dataset sizes."
     param_dataset_file_type = (
         "Search for datasets with a specific file type. Default is 'all'. "
