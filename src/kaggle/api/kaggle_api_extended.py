@@ -2787,8 +2787,8 @@ class KaggleApi:
         group: SubmissionGroup = SubmissionGroup.SUBMISSION_GROUP_ALL,
         sort: SubmissionSortBy = SubmissionSortBy.SUBMISSION_SORT_BY_DATE,
         page_number: int = -1,
-        page_token: str = "",
-        page_size: int = 20,
+        page_token: Optional[str] = "",
+        page_size: Optional[int] = 20,
     ) -> ApiListSubmissionsResponse:
         """Gets one page of submissions for a competition, with the token for the next page.
 
