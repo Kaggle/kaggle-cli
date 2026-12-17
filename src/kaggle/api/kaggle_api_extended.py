@@ -8752,7 +8752,7 @@ class KaggleApi:
         usage = self.sanitize_markdown(cast(str, self.get_or_default(meta_data, "usage", "")))
         license_name = self.get_or_fail(meta_data, "licenseName")
         fine_tunable = self.get_or_default(meta_data, "fineTunable", False)
-        training_data = self.get_or_default(meta_data, "trainingData", [])
+        training_data: Optional[List[str]] = self.get_or_default(meta_data, "trainingData", [])
         model_instance_type = cast(str, self.get_or_default(meta_data, "modelInstanceType", "Unspecified"))
         base_model_instance = cast(str, self.get_or_default(meta_data, "baseModelInstance", ""))
         external_base_model_url = cast(str, self.get_or_default(meta_data, "externalBaseModelUrl", ""))
