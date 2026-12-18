@@ -9964,6 +9964,10 @@ class KaggleApi:
                 # There is an error with the Range header so need to start from scratch.
                 return ResumableUploadResult.Expired()
             result = ResumableUploadResult.Incomplete(bytes_uploaded)
+            if result.start_at > 0 and result.start_at >= content_length:
+                if not quiet:
+                    print("No bytes remain for the incomplete upload. Restarting the upload.")
+                return ResumableUploadResult.Expired()
             if not quiet:
                 print("Already uploaded %d bytes. Will resume upload at %d." % (result.bytes_uploaded, result.start_at))
             return result
@@ -9979,18 +9983,16 @@ class KaggleApi:
         range_val = response.headers.get("Range")
         if range_val is None:
             return -1  # This means server hasn't received anything before.
-        items = range_val.split("-")  # Example: bytes=0-1000 => ['0', '1000']
-        if len(items) != 2:
-            if not quiet:
-                print("Invalid Range header format: %s. Will try again." % range_val)
-            return None  # Shouldn't happen, something's wrong with Range header format.
-        bytes_uploaded_str = items[-1]  # Example: ['0', '1000'] => '1000'
-        try:
-            return int(bytes_uploaded_str)  # Example: '1000' => 1000
-        except ValueError:
-            if not quiet:
-                print("Invalid Range header format: %s. Will try again." % range_val)
-            return None  # Shouldn't happen, something's wrong with Range header format.
+        # Seeking past the last byte is safe only for a contiguous prefix of the file.
+        match = re.fullmatch(r"(?:bytes=)?0-([0-9]+)", range_val.strip(), re.IGNORECASE)
+        if match:
+            try:
+                return int(match.group(1))
+            except ValueError:
+                pass
+        if not quiet:
+            print("Invalid Range header format: %s. Will try again." % range_val)
+        return None
 
     def validate_dataset_string(self, dataset: Optional[str]) -> None:
         """Validates a dataset string.
