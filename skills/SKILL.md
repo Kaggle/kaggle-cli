@@ -7,7 +7,7 @@ description: >
   benchmarks, configuration, OAuth/API-token authentication, and accelerator
   quota. Activate this skill when the user asks about kaggle CLI commands,
   examples, flags, metadata files, download/upload flows, submissions,
-  benchmark tasks, or Kaggle CLI behavior.
+  competition hosting, benchmark tasks, or Kaggle CLI behavior.
 ---
 
 # Kaggle CLI
@@ -19,6 +19,7 @@ this skill and its references as the available command guide.
 
 ```bash
 pip install kaggle
+kaggle --version
 kaggle --help
 ```
 
@@ -36,15 +37,20 @@ kaggle auth login
 ```text
 kaggle
 ├── competitions | c
-│   ├── list, files, download, submit, submissions, leaderboard
-│   ├── team-submissions, episodes, replay, logs, pages
+│   ├── list, files, download, submit, submissions, submission
+│   ├── submission-limits, submission-download, team-submissions, leaderboard
+│   ├── episodes, replay, logs
+│   ├── pages {list, create, update, delete}
+│   ├── init, create, hosts, host-add, launch
+│   ├── data {update}, settings {get, update}, solution {create, status}
 │   └── topics {list, show}, topic-messages
 ├── datasets | d
 │   ├── list, files, download, init, create, version
 │   ├── metadata, status, delete
 │   └── topics {list, show}
 ├── kernels | k
-│   └── list, files, init, push|update, pull|get, output, status, logs, delete
+│   ├── list, files, init, push|update, pull|get, output, status, logs, delete
+│   └── topics {list, show}
 ├── models | m
 │   ├── list, init, create, get, update, delete
 │   ├── topics {list, show}
@@ -54,7 +60,7 @@ kaggle
 ├── files {upload}
 ├── forums | f {list, topics {list, show}}
 ├── benchmarks | b
-│   ├── auth, init
+│   ├── auth, init, quota, leaderboard
 │   ├── tasks | t {push, run, list, status, download, log|logs, models, delete, publish}
 │   └── topics {list, show}
 ├── config {view, set, unset}
@@ -72,25 +78,29 @@ metadata instead.
 
 Read only the reference needed for the user's task:
 
-- [Competitions](references/competitions.md) - competition discovery, files, downloads, submissions, leaderboards, simulations, pages, topics.
+- [Competitions](references/competitions.md) - discovery, data files, submission limits, scoring, submission downloads, leaderboards, simulations, pages, hosting, topics.
 - [Datasets](references/datasets.md) - dataset search, files, downloads, metadata, create/version/status/delete, topics.
-- [Kernels](references/kernels.md) - notebook/script discovery, metadata, push/pull, outputs, status, logs, delete.
+- [Kernels](references/kernels.md) - notebook/script discovery, metadata, push/pull, versioned outputs, status, logs, delete, topics.
 - [Models](references/models.md) - model records, metadata, create/get/update/delete, model topics.
 - [Model Variations](references/model_variations.md) - create and manage framework-specific model variations.
 - [Model Variation Versions](references/model_variations_versions.md) - create, list, download, inspect, and delete variation versions.
 - [Files](references/files.md) - inbox uploads, resumable uploads, directory compression behavior.
 - [Forums](references/forums.md) - global discussion forums, topics, and comments.
-- [Benchmarks](references/benchmarks.md) - benchmark auth/init, task push/run/status/download/log/model flows, benchmark topics.
+- [Benchmarks](references/benchmarks.md) - benchmark auth/init, Model Proxy quota, leaderboards, task workflows, topics.
 - [Configuration](references/configuration.md) - config file, default path, proxy, default competition.
 - [Authentication](references/auth.md) - OAuth login, access token printing, revocation, token/key sources.
 - [Quota](references/quota.md) - weekly GPU/TPU accelerator quota.
-- [Search](references/search.md) - unified cross-content search over competitions, datasets, notebooks, models, users, and discussions.
+- [Search](references/search.md) - unified cross-content search over competitions, datasets, notebooks, models, users, discussions, and benchmarks.
 
 ## Operating Guidance
 
 - Read only the reference needed for the user's task.
 - Prefer `kaggle <group> --help` or `kaggle <group> <command> --help` when a flag
   is uncertain in the installed CLI.
+- For structured output, look for `--format json` in the command's help. Some
+  commands such as `competitions submission-limits` use `--json` instead.
+- To troubleshoot an unexpected error, put `--debug` before the command group,
+  for example `kaggle --debug competitions list`.
 - For metadata files, prefer the relevant `init` command to generate a starter
   file before editing it.
 - Do not invent commands that are not listed in this skill. If live `--help`

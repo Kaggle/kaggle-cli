@@ -92,6 +92,7 @@ from kagglesdk.competitions.types.competition_api_service import (
     ApiGetSubmissionRequest,
     ApiSubmission,
     ApiListSubmissionsRequest,
+    ApiListSubmissionsResponse,
     ApiGetSubmissionLimitsRequest,
     ApiSubmissionLimits,
     ApiListTeamPublicSubmissionsRequest,
@@ -2776,15 +2777,33 @@ class KaggleApi:
         Returns:
             Union[listApiSubmission, None, None]:
         """
+        response = self._list_submissions(competition, group, sort, page_number, page_token, page_size)
+        result: list[ApiSubmission | None] | None = response.submissions
+        return result
+
+    def _list_submissions(
+        self,
+        competition: str,
+        group: SubmissionGroup = SubmissionGroup.SUBMISSION_GROUP_ALL,
+        sort: SubmissionSortBy = SubmissionSortBy.SUBMISSION_SORT_BY_DATE,
+        page_number: int = -1,
+        page_token: Optional[str] = "",
+        page_size: Optional[int] = 20,
+    ) -> ApiListSubmissionsResponse:
+        """Gets one page of submissions for a competition, with the token for the next page.
+
+        Takes the same arguments as competition_submissions, which returns only the submissions.
+
+        Returns:
+            ApiListSubmissionsResponse: the submissions and next_page_token, which is empty on the last page.
+        """
         with self.build_kaggle_client() as kaggle:
             request = ApiListSubmissionsRequest()
             request.competition_name = competition
             request.group = group
             request.sort_by = sort
             self._set_paging(request, page_size, page_token, page_number)
-            response = kaggle.competitions.competition_api_client.list_submissions(request)
-            result: list[ApiSubmission | None] | None = response.submissions
-            return result
+            return kaggle.competitions.competition_api_client.list_submissions(request)
 
     def competition_submissions_cli(
         self,
@@ -2818,9 +2837,15 @@ class KaggleApi:
         if competition is None:
             raise ValueError("No competition specified")
         else:
-            submissions = self.competition_submissions(
-                competition, page_number=page, page_token=page_token, page_size=page_size
-            )
+            response = self._list_submissions(competition, page_number=page, page_token=page_token, page_size=page_size)
+            if response.next_page_token:
+                # CSV and JSON are parsed from stdout, so the token goes to stderr for those.
+                is_table = self._get_output_format(csv_display, output_format) == OutputFormat.TABLE
+                print(
+                    "Next Page Token = {}".format(response.next_page_token),
+                    file=sys.stdout if is_table else sys.stderr,
+                )
+            submissions = response.submissions
             if submissions:
                 self.print_results(
                     submissions,
@@ -5935,7 +5960,9 @@ class KaggleApi:
         dataset = dataset or dataset_opt
         return self.dataset_status(dataset, format=format)
 
-    def dataset_download_file(self, dataset, file_name, path=None, force=False, quiet=True, licenses=[], unzip=False):
+    def dataset_download_file(
+        self, dataset, file_name, path=None, force=False, quiet=True, licenses=[], unzip=False, download_notice=None
+    ):
         """Download a single file for a dataset.
 
         Args:
@@ -5947,6 +5974,7 @@ class KaggleApi:
             licenses: a list of license names, e.g. ['CC0-1.0']
             unzip: if True, extract the file from the zip archive the server wraps large
                 files in, and delete the archive (default is False)
+            download_notice: optional server-provided notice to display before downloading
         """
         if "/" in dataset:
             self.validate_dataset_string(dataset)
@@ -5961,7 +5989,9 @@ class KaggleApi:
         else:
             effective_path = path
 
-        self._print_dataset_url_and_license(owner_slug, dataset_slug, dataset_version_number, licenses)
+        self._print_dataset_url_and_license(
+            owner_slug, dataset_slug, dataset_version_number, licenses, download_notice=download_notice
+        )
 
         with self.build_kaggle_client() as kaggle:
             request = ApiDownloadDatasetRequest()
@@ -5982,7 +6012,9 @@ class KaggleApi:
 
         return downloaded
 
-    def dataset_download_files(self, dataset, path=None, force=False, quiet=True, unzip=False, licenses=[]):
+    def dataset_download_files(
+        self, dataset, path=None, force=False, quiet=True, unzip=False, licenses=[], download_notice=None
+    ):
         """Downloads all files for a dataset.
 
         Args:
@@ -5992,6 +6024,7 @@ class KaggleApi:
             quiet: Suppress verbose output (default is True).
             unzip: If True, unzip files upon download (default is False).
             licenses: A list of license names, e.g. ['CC-BY-SA-4.0'].
+            download_notice: Optional server-provided notice to display before downloading.
         """
         if dataset is None:
             raise ValueError("A dataset must be specified")
@@ -6001,7 +6034,9 @@ class KaggleApi:
         else:
             effective_path = path
 
-        self._print_dataset_url_and_license(owner_slug, dataset_slug, dataset_version_number, licenses)
+        self._print_dataset_url_and_license(
+            owner_slug, dataset_slug, dataset_version_number, licenses, download_notice=download_notice
+        )
 
         with self.build_kaggle_client() as kaggle:
             request = ApiDownloadDatasetRequest()
@@ -6017,7 +6052,9 @@ class KaggleApi:
         if unzip:
             _extract_and_remove_zip(outfile, effective_path)
 
-    def _print_dataset_url_and_license(self, owner_slug, dataset_slug, dataset_version_number, licenses):
+    def _print_dataset_url_and_license(
+        self, owner_slug, dataset_slug, dataset_version_number, licenses, download_notice=None
+    ):
         if dataset_version_number is None:
             print("Dataset URL: https://www.kaggle.com/datasets/%s/%s" % (owner_slug, dataset_slug))
         else:
@@ -6028,6 +6065,9 @@ class KaggleApi:
 
         if len(licenses) > 0:
             print("License(s): %s" % (",".join(licenses)))
+
+        if download_notice:
+            print("Notice: %s" % download_notice)
 
     def dataset_download_cli(
         self, dataset, dataset_opt=None, file_name=None, path=None, unzip=False, force=False, quiet=False
@@ -6048,15 +6088,19 @@ class KaggleApi:
         """
         dataset = dataset or dataset_opt
 
-        owner_slug, dataset_slug, _ = self.split_dataset_string(dataset)
+        owner_slug, dataset_slug, dataset_version_number = self.split_dataset_string(dataset)
         request = ApiGetDatasetMetadataRequest()
         request.owner_slug = owner_slug
         request.dataset_slug = dataset_slug
+        if dataset_version_number and hasattr(request, "dataset_version_number"):
+            request.dataset_version_number = int(dataset_version_number)
         with self.build_kaggle_client() as kaggle:
             response = kaggle.datasets.dataset_api_client.get_dataset_metadata(request)
             if response.error_message:
                 raise Exception(response.error_message)
             metadata = response.info
+            raw_notice = getattr(response, "download_notice", None)
+            download_notice = raw_notice if isinstance(raw_notice, str) and raw_notice else None
 
         if metadata and metadata.licenses:
             # license_objs format is like: [{ 'name': 'CC0-1.0' }]
@@ -6066,10 +6110,25 @@ class KaggleApi:
             licenses = ["Error retrieving license. Please visit the Dataset URL to view license information."]
 
         if file_name is None:
-            self.dataset_download_files(dataset, path=path, unzip=unzip, force=force, quiet=quiet, licenses=licenses)
+            self.dataset_download_files(
+                dataset,
+                path=path,
+                unzip=unzip,
+                force=force,
+                quiet=quiet,
+                licenses=licenses,
+                download_notice=download_notice,
+            )
         else:
             self.dataset_download_file(
-                dataset, file_name, path=path, force=force, quiet=quiet, licenses=licenses, unzip=unzip
+                dataset,
+                file_name,
+                path=path,
+                force=force,
+                quiet=quiet,
+                licenses=licenses,
+                unzip=unzip,
+                download_notice=download_notice,
             )
 
     def _upload_blob(
@@ -8166,7 +8225,15 @@ class KaggleApi:
         kernel = kernel or kernel_opt
 
         if not follow:
-            print(self.kernels_logs(kernel))
+            log = self.kernels_logs(kernel)
+            print(log)
+            if not log:
+                # A queued or running session has no saved log yet; it can only be streamed.
+                print(
+                    "The log is empty. A queued or running session has no saved log yet; "
+                    f"to stream it, run: kaggle kernels logs {kernel} -f",
+                    file=sys.stderr,
+                )
             return
 
         seen_count = 0
@@ -8724,7 +8791,7 @@ class KaggleApi:
         usage = self.sanitize_markdown(cast(str, self.get_or_default(meta_data, "usage", "")))
         license_name = self.get_or_fail(meta_data, "licenseName")
         fine_tunable = self.get_or_default(meta_data, "fineTunable", False)
-        training_data = self.get_or_default(meta_data, "trainingData", [])
+        training_data: Optional[List[str]] = self.get_or_default(meta_data, "trainingData", [])
         model_instance_type = cast(str, self.get_or_default(meta_data, "modelInstanceType", "Unspecified"))
         base_model_instance = cast(str, self.get_or_default(meta_data, "baseModelInstance", ""))
         external_base_model_url = cast(str, self.get_or_default(meta_data, "externalBaseModelUrl", ""))

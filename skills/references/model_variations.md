@@ -68,6 +68,7 @@ kaggle models variations create [options]
 - `-p, --path <FOLDER>`: Folder containing files and `model-instance-metadata.json`.
 - `-q, --quiet`: Suppress progress output.
 - `-r, --dir-mode <skip|zip|tar>`: Directory handling. Default `skip`.
+- `--ignore-patterns <PATTERN>`: Exclude matching files or directories. Repeat for multiple patterns.
 
 **Examples:**
 

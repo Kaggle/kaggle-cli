@@ -2879,7 +2879,7 @@ options a specific command accepts."""
     command_benchmarks_topics = "List discussion topics for a benchmark"
     command_benchmarks_leaderboard = "Get benchmark leaderboard information"
     command_benchmarks_init = (
-        "Fetch and persist  Model Proxy credentials and other Kaggle Benchmarks environment variables"
+        "Fetch and persist Model Proxy credentials and other Kaggle Benchmarks environment variables"
     )
     command_benchmarks_quota = "Show the current user's Model Proxy (AI inference) spend quota, in USD"
     command_benchmarks_tasks_push = "Create or update a task from a Python source file"
@@ -2985,7 +2985,7 @@ options a specific command accepts."""
     param_competition = (
         'Competition URL suffix (use "kaggle competitions list" '
         "to show options)\nIf empty, the default competition "
-        'will be used (use "kaggle config set competition")"'
+        'will be used (use "kaggle config set competition")'
     )
     param_competitions_host_add_user = "Kaggle user name (URL slug, e.g. 'kerneler') of the user to add as a host"
     param_competition_nonempty = 'Competition URL suffix (use "kaggle competitions list" to show ' "options)"

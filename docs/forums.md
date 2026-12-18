@@ -2,21 +2,23 @@
 
 Commands for browsing and reading Kaggle discussion forums.
 
-## `kaggle forums`
+## `kaggle forums list`
 
-Lists all discussion forums. Also available as `kaggle forums list`.
+Lists all discussion forums. `kaggle forums` without a subcommand is a shortcut that prints the same table; the
+options below go after `list`.
 
 **Alias:** `f`
 
 **Usage:**
 
 ```bash
-kaggle forums [options]
+kaggle forums list [options]
 ```
 
 **Options:**
 
 *   `-v, --csv`: Print results in CSV format.
+*   `--format <FORMAT>`: Print results in the selected format (`csv`, `table`, `json`).
 *   `-q, --quiet`: Suppress verbose output.
 
 **Example:**
@@ -24,7 +26,7 @@ kaggle forums [options]
 List all forums in CSV format:
 
 ```bash
-kaggle forums -v
+kaggle forums list -v
 ```
 
 **Purpose:**
