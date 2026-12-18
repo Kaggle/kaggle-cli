@@ -8219,7 +8219,15 @@ class KaggleApi:
         kernel = kernel or kernel_opt
 
         if not follow:
-            print(self.kernels_logs(kernel))
+            log = self.kernels_logs(kernel)
+            print(log)
+            if not log:
+                # A queued or running session has no saved log yet; it can only be streamed.
+                print(
+                    "The log is empty. A queued or running session has no saved log yet; "
+                    f"to stream it, run: kaggle kernels logs {kernel} -f",
+                    file=sys.stderr,
+                )
             return
 
         seen_count = 0
