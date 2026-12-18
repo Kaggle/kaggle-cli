@@ -1653,8 +1653,7 @@ class TestTrajectories:
         self._run(api, "my-task", output=str(tmp_path))
 
         get_request = api._mock_benchmarks.get_benchmark_task.call_args[0][0]
-        assert get_request.slug.task_slug == "my-task"
-        assert get_request.slug.version_number == 0  # unset: latest
+        assert get_request.slug.to_dict() == {"taskSlug": "my-task"}  # no version: latest
         request = self._request(api)
         assert request.slug.task_slug == "my-task"
         assert request.slug.version_number == 7
@@ -1674,10 +1673,12 @@ class TestTrajectories:
 
     def test_falls_back_to_unset_dir_when_version_unknown(self, api, capsys, tmp_path):
         """Matches `download`, which also uses "unset" when the server returns no version."""
-        self._setup(api, version_number=None)
+        # The real SDK reads an omitted version_number as 0, not None.
+        self._setup(api, version_number=0)
         self._run(api, "my-task", output=str(tmp_path))
 
-        assert self._request(api).slug.version_number == 0
+        # 0 must not be sent as an explicit version: the server would look up version 0.
+        assert "versionNumber" not in self._request(api).slug.to_dict()
         assert (tmp_path / "my-task" / "unset" / "trajectories" / "runs.json").is_file()
         assert "(latest version)" in capsys.readouterr().out
 
@@ -1832,6 +1833,44 @@ class TestTrajectories:
         with pytest.raises(ValueError, match="can only be used with --trajectories"):
             api.benchmarks_tasks_download_cli("my-task", **kwargs)
         api._mock_benchmarks.get_benchmark_task.assert_not_called()
+
+    def test_explicit_version_kept_when_server_omits_it(self, api, capsys, tmp_path):
+        self._setup(api, version_number=0)
+        self._run(api, "my-task", version=4, output=str(tmp_path))
+
+        assert self._request(api).slug.to_dict() == {"taskSlug": "my-task", "versionNumber": 4}
+        assert (tmp_path / "my-task" / "4" / "trajectories" / "runs.json").is_file()
+
+    def test_http_error_without_response_propagates(self, api, tmp_path):
+        self._setup(api)
+        error = HTTPError("connection reset")  # response is None
+        api._mock_benchmarks.download_benchmark_task_trajectories.side_effect = error
+        api.with_retry = lambda f: f
+        with pytest.raises(HTTPError) as excinfo:
+            self._run(api, "my-task", output=str(tmp_path))
+        assert excinfo.value is error
+
+    def test_force_replaces_symlinked_target(self, api, capsys, tmp_path):
+        """A symlinked (or dangling) previous copy is unlinked, not rmtree'd or left in place."""
+        real = tmp_path / "elsewhere"
+        real.mkdir()
+        (real / "keep.txt").write_text("not ours")
+        version_root = tmp_path / "out" / "my-task" / "3"
+        version_root.mkdir(parents=True)
+        os.symlink(real, version_root / "trajectories")
+        self._setup(api)
+
+        self._run(api, "my-task", output=str(tmp_path / "out"), force=True)
+
+        target = version_root / "trajectories"
+        assert not target.is_symlink() and (target / "runs.json").is_file()
+        assert (real / "keep.txt").read_text() == "not ours"  # symlink target untouched
+
+    def test_remove_path_unlinks_dangling_symlink(self, tmp_path):
+        link = tmp_path / "dangling"
+        os.symlink(tmp_path / "missing", link)
+        KaggleApi._remove_path(str(link))
+        assert not os.path.lexists(link)
 
     def test_other_http_errors_propagate(self, api, tmp_path):
         self._setup(api)

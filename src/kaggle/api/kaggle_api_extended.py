@@ -10274,8 +10274,8 @@ class KaggleApi:
         Supports the ``owner/task`` format: when the string contains a ``/``,
         the part before it is used as ``owner_slug`` and the part after as
         ``task_slug``. Without a ``/`` only ``task_slug`` is set and the owner
-        defaults to the current user on the server. When ``version`` is None the
-        server uses the task's latest version.
+        defaults to the current user on the server. When ``version`` is None or 0
+        the server uses the task's latest version.
         """
         slug = ApiBenchmarkTaskSlug()
         if "/" in task:
@@ -10284,7 +10284,9 @@ class KaggleApi:
             slug.task_slug = task_slug
         else:
             slug.task_slug = task
-        if version is not None:
+        # Versions are 1-based. The SDK reads an unset version back as 0, and setting 0
+        # explicitly would send "versionNumber": 0, which the server looks up literally.
+        if version:
             slug.version_number = version
         return slug
 
@@ -11421,7 +11423,8 @@ class KaggleApi:
             # (a "latest" directory would silently go stale after the next push) and
             # so a missing task gets the same friendly error as the other commands.
             task_info = self._get_benchmark_task(task, kaggle, version=version)
-            resolved_version = task_info.slug.version_number
+            # The SDK reads an omitted version as 0; fall back to an explicit -v (or None).
+            resolved_version = task_info.slug.version_number or version
             # Same "unset" fallback as `download`, so both share <output>/<task>/<version>/.
             target = os.path.join(
                 output, task, str(resolved_version or "unset"), "trajectories.zip" if no_extract else "trajectories"
@@ -11455,7 +11458,7 @@ class KaggleApi:
                 kaggle.benchmarks.benchmark_tasks_api_client.download_benchmark_task_trajectories
             )(request)
         except HTTPError as e:
-            status = e.response.status_code
+            status = getattr(e.response, "status_code", None)
             detail = str(e).strip()
             if status == 400:
                 # FAILED_PRECONDITION: no result has a trajectory, or they exceed the size limit.
@@ -11494,9 +11497,11 @@ class KaggleApi:
 
     @staticmethod
     def _remove_path(*paths):
-        """Delete each of *paths* (file or directory) if it exists."""
+        """Delete each of *paths* (file, directory or symlink, even a dangling one) if it exists."""
         for path in paths:
-            if os.path.isdir(path):
+            if os.path.islink(path):
+                os.unlink(path)
+            elif os.path.isdir(path):
                 shutil.rmtree(path)
             elif os.path.exists(path):
                 os.remove(path)
