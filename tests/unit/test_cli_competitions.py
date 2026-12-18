@@ -166,13 +166,17 @@ def test_competitions_submissions_parser_default_succeeds(parser):
     assert kwargs.get("competition") is None
     assert kwargs.get("csv_display") is False
     assert kwargs.get("page_size") is None
+    assert kwargs.get("page_token") is None
 
 
 def test_competitions_submissions_parser_with_flags_succeeds(parser):
-    func, kwargs = parser.dispatch(["competitions", "submissions", "my-comp", "--page-size", "10", "--csv"])
+    func, kwargs = parser.dispatch(
+        ["competitions", "submissions", "my-comp", "--page-size", "10", "--page-token", "abc", "--csv"]
+    )
     assert func.__name__ == "competition_submissions_cli"
     assert kwargs["competition"] == "my-comp"
     assert kwargs["page_size"] == 10
+    assert kwargs["page_token"] == "abc"
     assert kwargs["csv_display"] is True
 
 
