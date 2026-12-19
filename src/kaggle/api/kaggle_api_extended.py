@@ -28,6 +28,7 @@ from contextlib import redirect_stdout
 import json  # Needed by mypy.
 import logging
 import math
+import ntpath
 import os
 from pathlib import Path
 
@@ -98,6 +99,7 @@ from kagglesdk.competitions.types.competition_api_service import (
     ApiListTeamPublicSubmissionsRequest,
     ApiListDataFilesResponse,
     ApiListDataFilesRequest,
+    ApiListDataTreeFilesRequest,
     ApiDownloadDataFileRequest,
     ApiDownloadDataFilesRequest,
     ApiDownloadLeaderboardRequest,
@@ -174,10 +176,12 @@ from kagglesdk.competitions.types.host_service import CompetitionSettings
 
 from kagglesdk.common.types.cropped_image_upload import CroppedImageUpload, CroppedImageRectangle
 
+from kagglesdk.datasets.databundles.types.databundle_api_types import ApiDirectoryContent
 from kagglesdk.datasets.types.dataset_api_service import (
     ApiListDatasetsRequest,
     ApiListDatasetsResponse,
     ApiListDatasetFilesRequest,
+    ApiListTreeDatasetFilesRequest,
     ApiGetDatasetRequest,
     ApiGetDatasetStatusRequest,
     ApiDownloadDatasetRequest,
@@ -609,6 +613,65 @@ def _is_auto_compressed(outfile: str, file_name: str) -> bool:
     """
     requested = os.path.basename((file_name or "").replace("\\", "/").rstrip("/"))
     return bool(requested) and os.path.basename(outfile) == requested + ".zip"
+
+
+def _valid_download_component(name: str) -> bool:
+    return name not in ("", ".", "..") and "\\" not in name and "\x00" not in name and not ntpath.splitdrive(name)[0]
+
+
+def _iter_directory_children(
+    directory: str, list_directory: Callable[[str, str], ApiDirectoryContent]
+) -> Iterator[tuple[str, bool]]:
+    """Yield (relative path, is directory) across all pages of a single directory."""
+    page_token = ""
+    seen_tokens: set[str] = set()
+    while True:
+        page = list_directory(directory, page_token)
+        for file in page.files or []:
+            yield file.relative_url, False
+        for child in page.directories or []:
+            yield child.relative_url.removesuffix("/"), True
+
+        page_token = page.next_page_token
+        if not page_token:
+            return
+        if page_token in seen_tokens:
+            raise ValueError(f"Cannot list folder '{directory}/': repeated page token")
+        seen_tokens.add(page_token)
+
+
+def _iter_download_files(file_name: str, list_directory: Callable[[str, str], ApiDirectoryContent]) -> Iterator[str]:
+    """Yield an exact file or walk only the requested subtree, one page at a time."""
+    if not file_name.endswith(("/", "\\")):
+        yield file_name
+        return
+
+    folder = file_name[:-1].replace("\\", "/")
+    if not all(_valid_download_component(part) for part in folder.split("/")):
+        raise ValueError(f"Invalid folder '{file_name}'. Use a relative folder path such as 'train/'.")
+
+    pending = [folder]
+    found = False
+    while pending:
+        directory = pending.pop()
+        children: set[str] = set()
+        for path, is_dir in _iter_directory_children(directory, list_directory):
+            parent, _, name = path.rpartition("/")
+            # Direct children cannot escape the selected folder or cycle back to an ancestor.
+            if parent != directory or not _valid_download_component(name):
+                raise ValueError(f"Invalid path '{path}' returned for folder '{directory}/'")
+            local_name = os.path.normcase(name)
+            if local_name in children:
+                raise ValueError(f"Duplicate path '{path}' returned for folder '{directory}/'")
+            children.add(local_name)
+            if is_dir:
+                pending.append(path)
+            else:
+                found = True
+                yield path
+
+    if not found:
+        raise ValueError(f"No files found in folder '{file_name}'")
 
 
 def should_ignore(rel_path: str, is_dir: bool, patterns: List[str]) -> bool:
@@ -2963,6 +3026,46 @@ class KaggleApi:
             else:
                 print("No files found")
 
+    def _download_selected_files(
+        self,
+        file_name: str,
+        path: str,
+        list_directory: Callable[[str, str], ApiDirectoryContent],
+        get_file: Callable[[str], Response],
+        http_client: Any,
+        *,
+        force: bool,
+        quiet: bool,
+        unzip: bool,
+        exact: bool = False,
+    ) -> bool:
+        downloaded = False
+        directory = ""
+        outputs: set[str] = set()
+        for name in _iter_download_files(file_name, list_directory):
+            # A skipped download still holds an open response stream.
+            with contextlib.closing(get_file(name)) as response:
+                outfile = _resolve_download_path(path, name, response.request.url or "")
+                if directory != os.path.dirname(outfile):
+                    # The iterator finishes each directory before visiting its children.
+                    directory = os.path.dirname(outfile)
+                    outputs.clear()
+
+                # A server wrapper for data.csv can collide with a genuine data.csv.zip.
+                unwrap = unzip and _is_auto_compressed(outfile, name)
+                target = outfile[: -len(".zip")] if unwrap else outfile
+                if os.path.normcase(outfile) in outputs or os.path.normcase(target) in outputs:
+                    raise ValueError(f"Cannot download '{name}': another file uses the same local path")
+                outputs.add(os.path.normcase(target))
+
+                if force or self.download_needed(response, outfile, quiet, exact=exact):
+                    self.download_file(response, outfile, http_client, quiet, not force)
+                    downloaded = True
+
+            if unwrap:
+                _extract_and_remove_zip(outfile, directory, unwrap_to=target)
+        return downloaded
+
     def competition_download_file(
         self,
         competition: str,
@@ -2972,11 +3075,11 @@ class KaggleApi:
         quiet: bool = False,
         unzip: bool = False,
     ) -> None:
-        """Downloads a competition file.
+        """Downloads a competition file or folder.
 
         Args:
             competition (str): The name of the competition.
-            file_name (str): The configuration file name.
+            file_name (str): A file path or a folder ending in '/' to download recursively.
             path (Optional[str]): A path to download the file to.
             force (bool): Force the download if the file already exists (default False).
             quiet (bool): Suppress verbose output (default is False).
@@ -2992,18 +3095,31 @@ class KaggleApi:
             effective_path = path
 
         with self.build_kaggle_client() as kaggle:
-            request = ApiDownloadDataFileRequest()
-            request.competition_name = competition
-            request.file_name = file_name
-            response = kaggle.competitions.competition_api_client.download_data_file(request)
-        url = response.request.url
-        outfile = _resolve_download_path(effective_path, file_name, url)
+            client = kaggle.competitions.competition_api_client
 
-        if force or self.download_needed(response, outfile, quiet):
-            self.download_file(response, outfile, kaggle.http_client(), quiet, not force)
+            def list_directory(directory: str, page_token: str) -> ApiDirectoryContent:
+                request = ApiListDataTreeFilesRequest()
+                request.competition_name = competition
+                request.path = directory
+                self._set_paging(request, 200, page_token)
+                return client.list_data_tree_files(request)
 
-        if unzip and _is_auto_compressed(outfile, file_name):
-            _extract_and_remove_zip(outfile, os.path.dirname(outfile), unwrap_to=outfile[: -len(".zip")])
+            def get_file(name: str) -> Response:
+                request = ApiDownloadDataFileRequest()
+                request.competition_name = competition
+                request.file_name = name
+                return client.download_data_file(request)
+
+            self._download_selected_files(
+                file_name,
+                effective_path,
+                list_directory,
+                get_file,
+                kaggle.http_client(),
+                force=force,
+                quiet=quiet,
+                unzip=unzip,
+            )
 
     def competition_download_files(
         self,
@@ -3053,7 +3169,7 @@ class KaggleApi:
         Args:
             competition: The name of the competition.
             competition_opt: An alternative competition option provided by cli.
-            file_name: The configuration file name.
+            file_name: A file path or a folder ending in '/' to download recursively.
             path: A path to download the file to.
             force: Force the download if the file already exists (default False).
             quiet: Suppress verbose output (default is False).
@@ -5963,11 +6079,11 @@ class KaggleApi:
     def dataset_download_file(
         self, dataset, file_name, path=None, force=False, quiet=True, licenses=[], unzip=False, download_notice=None
     ):
-        """Download a single file for a dataset.
+        """Download a file or folder from a dataset.
 
         Args:
             dataset: the string identifier of the dataset in format [owner]/[dataset-name]
-            file_name: the dataset configuration file
+            file_name: a file path or a folder ending in '/' to download recursively
             path: if defined, download to this location
             force: force the download if the file already exists (default False)
             quiet: suppress verbose output (default is True)
@@ -5975,6 +6091,9 @@ class KaggleApi:
             unzip: if True, extract the file from the zip archive the server wraps large
                 files in, and delete the archive (default is False)
             download_notice: optional server-provided notice to display before downloading
+
+        Returns:
+            True if at least one file was downloaded.
         """
         if "/" in dataset:
             self.validate_dataset_string(dataset)
@@ -5993,24 +6112,38 @@ class KaggleApi:
             owner_slug, dataset_slug, dataset_version_number, licenses, download_notice=download_notice
         )
 
+        version = int(dataset_version_number) if dataset_version_number else None
         with self.build_kaggle_client() as kaggle:
-            request = ApiDownloadDatasetRequest()
-            request.owner_slug = owner_slug
-            request.dataset_slug = dataset_slug
-            request.dataset_version_number = int(dataset_version_number) if dataset_version_number else None
-            request.file_name = file_name
-            response = kaggle.datasets.dataset_api_client.download_dataset(request)
-        url = response.request.url
-        outfile = _resolve_download_path(effective_path, file_name, url)
+            client = kaggle.datasets.dataset_api_client
 
-        downloaded = force or self.download_needed(response, outfile, quiet, exact=bool(dataset_version_number))
-        if downloaded:
-            self.download_file(response, outfile, kaggle.http_client(), quiet, not force)
+            def list_directory(directory: str, page_token: str) -> ApiDirectoryContent:
+                request = ApiListTreeDatasetFilesRequest()
+                request.owner_slug = owner_slug
+                request.dataset_slug = dataset_slug
+                request.dataset_version_number = version
+                request.path = directory
+                self._set_paging(request, 200, page_token)
+                return client.list_tree_dataset_files(request)
 
-        if unzip and _is_auto_compressed(outfile, file_name):
-            _extract_and_remove_zip(outfile, os.path.dirname(outfile), unwrap_to=outfile[: -len(".zip")])
+            def get_file(name: str) -> Response:
+                request = ApiDownloadDatasetRequest()
+                request.owner_slug = owner_slug
+                request.dataset_slug = dataset_slug
+                request.dataset_version_number = version
+                request.file_name = name
+                return client.download_dataset(request)
 
-        return downloaded
+            return self._download_selected_files(
+                file_name,
+                effective_path,
+                list_directory,
+                get_file,
+                kaggle.http_client(),
+                force=force,
+                quiet=quiet,
+                unzip=unzip,
+                exact=version is not None,
+            )
 
     def dataset_download_files(
         self, dataset, path=None, force=False, quiet=True, unzip=False, licenses=[], download_notice=None
@@ -6074,13 +6207,12 @@ class KaggleApi:
     ):
         """A client wrapper for dataset_download_files and dataset_download_file.
 
-        This method is a client wrapper for downloading either a specific file
-        (when file_name is provided) or all files for a dataset.
+        Download a file, a folder, or all files for a dataset.
 
         Args:
             dataset: The string identifier of the dataset, in the format [owner]/[dataset-name].
             dataset_opt: An alternative option to providing a dataset.
-            file_name: The dataset configuration file.
+            file_name: A file path or a folder ending in '/' to download recursively.
             path: The path to download the dataset to.
             force: Force the download if the file already exists (default is False).
             quiet: Suppress verbose output (default is False).
