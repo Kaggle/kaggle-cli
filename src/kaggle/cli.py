@@ -2353,6 +2353,23 @@ def parse_benchmark_tasks(subparsers) -> None:
         required=False,
         help=Help.param_benchmarks_force,
     )
+    parser_download_optional.add_argument(
+        "--trajectories",
+        dest="trajectories",
+        action="store_true",
+        required=False,
+        help=Help.param_benchmarks_trajectories,
+    )
+    parser_download_optional.add_argument(
+        "-v", "--version", dest="version", type=int, required=False, help=Help.param_benchmarks_task_version
+    )
+    parser_download_optional.add_argument(
+        "--no-extract",
+        dest="no_extract",
+        action="store_true",
+        required=False,
+        help=Help.param_benchmarks_trajectories_no_extract,
+    )
     parser_download._action_groups.append(parser_download_optional)
     parser_download.set_defaults(func=api.benchmarks_tasks_download_cli)
 
@@ -2893,7 +2910,7 @@ options a specific command accepts."""
     command_benchmarks_tasks_list = "List benchmark tasks owned by the current user"
     command_benchmarks_tasks_status = "Show task details and per-model run status"
 
-    command_benchmarks_tasks_download = "Download output files for completed runs"
+    command_benchmarks_tasks_download = "Download output files for completed runs, or agent trajectories"
     command_benchmarks_tasks_log = "Get execution logs for a benchmark task run"
     command_benchmarks_tasks_models = "List available benchmark models"
     command_benchmarks_tasks_delete = "Remove a task"
@@ -3201,6 +3218,14 @@ options a specific command accepts."""
     param_benchmarks_list_all = "Print every task at once and skip the interactive pager"
     param_benchmarks_force = "Force re-download, replacing existing output directories."
     param_benchmarks_include_source = "Also download the kernel session's source notebooks."
+    param_benchmarks_trajectories = (
+        "Download the agent trajectories of each model's latest run, plus a runs.json manifest, "
+        "instead of run output files"
+    )
+    param_benchmarks_task_version = "With --trajectories: task version number (defaults to the latest version)"
+    param_benchmarks_trajectories_no_extract = (
+        "With --trajectories: keep the downloaded trajectories.zip instead of extracting it."
+    )
     param_benchmarks_kaggle_dataset = (
         "Kaggle dataset to attach (format: owner/dataset-slug, repeat for multiple: -d ds1 -d ds2). "
         "The latest published version is used. "
