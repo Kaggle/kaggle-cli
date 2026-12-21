@@ -18,9 +18,11 @@
 from __future__ import print_function
 
 import csv
+import hashlib
 from datetime import datetime, timezone
 from enum import Enum
 import io
+import contextlib
 from contextlib import redirect_stdout
 
 import json  # Needed by mypy.
@@ -91,6 +93,7 @@ from kagglesdk.competitions.types.competition_api_service import (
     ApiGetSubmissionRequest,
     ApiSubmission,
     ApiListSubmissionsRequest,
+    ApiListSubmissionsResponse,
     ApiGetSubmissionLimitsRequest,
     ApiSubmissionLimits,
     ApiListTeamPublicSubmissionsRequest,
@@ -274,6 +277,7 @@ from requests.models import Response
 from typing import (
     Any,
     Callable,
+    IO,
     cast,
     Dict,
     Iterator,
@@ -508,6 +512,21 @@ def _warn_if_retired_accelerator(machine_shape: Optional[str]) -> None:
     msg1 = KaggleApi._warn(f"⚠ Warning: {shape!r} is retired.")
     msg2 = KaggleApi._warn_detail(f"  {detail}")
     print(f"{msg1}\n{msg2}", file=sys.stderr)
+
+
+def _load_metadata_json(f: IO[str]) -> Any:
+    """Parses a metadata file opened with encoding="utf-8-sig", which reads UTF-8 with or without a BOM.
+
+    A file saved in another encoding (cp1252 on many Windows machines) can't be decoded, so say how to fix it.
+    """
+    try:
+        return json.load(f)
+    except UnicodeDecodeError as e:
+        raise ValueError(f"{f.name} is not UTF-8 encoded, please re-save it as UTF-8") from e
+
+
+def _sha256_hex(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _is_within_directory(directory: str, target: str) -> bool:
@@ -1180,6 +1199,14 @@ class KaggleApi:
 
     config_file = "kaggle.json"
     config = os.path.join(config_dir, config_file)
+    # Maps a SHA-256 hash of each access token to its username, so that commands
+    # don't have to call OAuthService/IntrospectToken on every invocation.
+    access_token_cache = os.path.join(config_dir, "access_token_cache.json")
+    # How long a cached username is trusted before the token is introspected again.
+    _ACCESS_TOKEN_CACHE_TTL_SECONDS = 24 * 60 * 60
+    # Treat a token as expired slightly early so a command doesn't start with a
+    # token that expires mid-way.
+    _ACCESS_TOKEN_EXPIRY_MARGIN_SECONDS = 60
     config_values: Dict[str, str] = {}
     already_printed_version_warning = False
     _authenticated = False
@@ -1674,10 +1701,15 @@ class KaggleApi:
         if not self._validate_access_token_format(access_token, source):
             return False
 
-        username = self._introspect_token(access_token)
-        if not username:
-            self.logger.debug(f'Ignoring invalid/expired access token in "{source}".')
-            return False
+        username = self._get_cached_access_token_username(access_token)
+        if username:
+            self.logger.debug("Using cached username for access token.")
+        else:
+            username, expires_at = self._introspect_token(access_token)
+            if not username:
+                self.logger.debug(f'Ignoring invalid/expired access token in "{source}".')
+                return False
+            self._cache_access_token_username(access_token, username, expires_at)
 
         self.config_values[self.CONFIG_NAME_TOKEN] = access_token
         self.config_values[self.CONFIG_NAME_USER] = username
@@ -1711,20 +1743,83 @@ class KaggleApi:
                 return False
             raise
 
-    def _introspect_token(self, access_token: str) -> Optional[str]:
+    def _introspect_token(self, access_token: str) -> Tuple[Optional[str], Optional[int]]:
+        """Asks the server who owns an access token.
+
+        Returns:
+            Tuple[Optional[str], Optional[int]]: The username (None if the token is
+            invalid or expired) and the token's expiry as a unix timestamp (None
+            if the server didn't report one).
+        """
         with self.build_kaggle_client() as kaggle:
             request = IntrospectTokenRequest()
             request.token = access_token
             try:
                 response = kaggle.security.oauth_client.introspect_token(request)
                 if not response.active or not response.username:
-                    return None
-                return response.username
+                    return None, None
+                return response.username, (response.exp or None)
             except HTTPError as e:
                 if e.response is not None and e.response.status_code in (400, 401, 403, 404):
                     self.logger.debug("Access token invalid: %s", e)
-                    return None
+                    return None, None
                 raise
+
+    def _read_access_token_cache(self, access_token: str) -> Optional[Dict[str, Any]]:
+        """Returns the cache entry if it belongs to this exact token and is still fresh."""
+        try:
+            with open(self.access_token_cache, encoding="utf-8") as f:
+                entry = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(entry, dict) or entry.get("token_sha256") != _sha256_hex(access_token):
+            return None
+        cached_at = entry.get("cached_at")
+        expires_at = entry.get("expires_at")
+        now = time.time()
+        if not isinstance(cached_at, (int, float)) or not 0 <= now - cached_at < self._ACCESS_TOKEN_CACHE_TTL_SECONDS:
+            return None
+        if isinstance(expires_at, (int, float)) and expires_at - self._ACCESS_TOKEN_EXPIRY_MARGIN_SECONDS <= now:
+            return None
+        return entry
+
+    def _get_cached_access_token_username(self, access_token: str) -> Optional[str]:
+        username = (self._read_access_token_cache(access_token) or {}).get("username")
+        return username if isinstance(username, str) and username else None
+
+    def _cache_access_token_username(self, access_token: str, username: str, expires_at: Optional[int]) -> None:
+        """Atomically replaces the cache with this token's entry. Failures are ignored, since the cache is only an
+        optimization. mkstemp creates the file readable only by the user."""
+        entry = {
+            "token_sha256": _sha256_hex(access_token),
+            "username": username,
+            "cached_at": int(time.time()),
+            "expires_at": expires_at,
+        }
+        try:
+            fd, tmp_path = tempfile.mkstemp(prefix=".access_token_cache.", dir=os.path.dirname(self.access_token_cache))
+        except OSError as e:
+            self.logger.debug("Could not write access token cache %s: %s", self.access_token_cache, e)
+            return
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(entry, f)
+            os.replace(tmp_path, self.access_token_cache)
+        except OSError as e:
+            self.logger.debug("Could not write access token cache %s: %s", self.access_token_cache, e)
+            with contextlib.suppress(OSError):
+                os.remove(tmp_path)
+
+    def clear_cached_access_token_username(self) -> None:
+        """Forgets the cached username of the access token in use, e.g. after the server rejected it.
+
+        The next invocation then introspects the token again, and falls back to other
+        credentials if the token is no longer valid.
+        """
+        access_token = self.config_values.get(self.CONFIG_NAME_TOKEN)
+        if access_token and self._read_access_token_cache(access_token) is not None:
+            with contextlib.suppress(OSError):
+                os.remove(self.access_token_cache)
 
     def _command_allows_logged_out(self, api_command: str) -> bool:
         # Some API commands do not required authentication.
@@ -2686,15 +2781,33 @@ class KaggleApi:
         Returns:
             Union[listApiSubmission, None, None]:
         """
+        response = self._list_submissions(competition, group, sort, page_number, page_token, page_size)
+        result: list[ApiSubmission | None] | None = response.submissions
+        return result
+
+    def _list_submissions(
+        self,
+        competition: str,
+        group: SubmissionGroup = SubmissionGroup.SUBMISSION_GROUP_ALL,
+        sort: SubmissionSortBy = SubmissionSortBy.SUBMISSION_SORT_BY_DATE,
+        page_number: int = -1,
+        page_token: Optional[str] = "",
+        page_size: Optional[int] = 20,
+    ) -> ApiListSubmissionsResponse:
+        """Gets one page of submissions for a competition, with the token for the next page.
+
+        Takes the same arguments as competition_submissions, which returns only the submissions.
+
+        Returns:
+            ApiListSubmissionsResponse: the submissions and next_page_token, which is empty on the last page.
+        """
         with self.build_kaggle_client() as kaggle:
             request = ApiListSubmissionsRequest()
             request.competition_name = competition
             request.group = group
             request.sort_by = sort
             self._set_paging(request, page_size, page_token, page_number)
-            response = kaggle.competitions.competition_api_client.list_submissions(request)
-            result: list[ApiSubmission | None] | None = response.submissions
-            return result
+            return kaggle.competitions.competition_api_client.list_submissions(request)
 
     def competition_submissions_cli(
         self,
@@ -2728,9 +2841,15 @@ class KaggleApi:
         if competition is None:
             raise ValueError("No competition specified")
         else:
-            submissions = self.competition_submissions(
-                competition, page_number=page, page_token=page_token, page_size=page_size
-            )
+            response = self._list_submissions(competition, page_number=page, page_token=page_token, page_size=page_size)
+            if response.next_page_token:
+                # CSV and JSON are parsed from stdout, so the token goes to stderr for those.
+                is_table = self._get_output_format(csv_display, output_format) == OutputFormat.TABLE
+                print(
+                    "Next Page Token = {}".format(response.next_page_token),
+                    file=sys.stdout if is_table else sys.stderr,
+                )
+            submissions = response.submissions
             if submissions:
                 self.print_results(
                     submissions,
@@ -4293,7 +4412,7 @@ class KaggleApi:
             "reward": None,
         }
         meta_file = os.path.join(folder, self.COMPETITION_METADATA_FILE)
-        with open(meta_file, "w") as f:
+        with open(meta_file, "w", encoding="utf-8") as f:
             json.dump(meta_data, f, indent=2)
 
         print("Competition metadata template written to: " + meta_file)
@@ -4319,8 +4438,8 @@ class KaggleApi:
         if not os.path.isfile(meta_file):
             raise ValueError("Metadata file not found: " + self.COMPETITION_METADATA_FILE)
 
-        with open(meta_file) as f:
-            meta = json.load(f)
+        with open(meta_file, encoding="utf-8-sig") as f:
+            meta = _load_metadata_json(f)
 
         title = cast(str, self.get_or_fail(meta, "title"))
         slug = cast(str, self.get_or_fail(meta, "slug"))
@@ -5464,8 +5583,8 @@ class KaggleApi:
         """
         owner_slug, dataset_slug, effective_path = self.dataset_metadata_prep(dataset, path)
         meta_file = self.get_dataset_metadata_file(effective_path)
-        with open(meta_file, "r") as f:
-            metadata = json.load(f)
+        with open(meta_file, "r", encoding="utf-8-sig") as f:
+            metadata = _load_metadata_json(f)
             metadata = metadata.get("info") or metadata
             update_settings = DatasetSettings()
             update_settings.title = metadata.get("title") or ""
@@ -5579,24 +5698,25 @@ class KaggleApi:
         Returns:
             (width, height), or None if the file isn't a PNG, JPEG or WebP image that can be read.
         """
+        size: Optional[Tuple[int, int]] = None
         try:
             with open(image_path, "rb") as f:
                 head = f.read(32)
                 if head.startswith(b"\x89PNG\r\n\x1a\n") and head[12:16] == b"IHDR":
                     width, height = struct.unpack(">II", head[16:24])
-                    return width, height
-                if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+                    if width <= 0x7FFFFFFF and height <= 0x7FFFFFFF:
+                        size = (width, height)
+                elif head[:4] == b"RIFF" and head[8:12] == b"WEBP":
                     chunk = head[12:16]
-                    if chunk == b"VP8 ":  # lossy
+                    if chunk == b"VP8 " and len(head) >= 30 and head[20] & 1 == 0 and head[23:26] == b"\x9d\x01\x2a":
                         width, height = struct.unpack("<HH", head[26:30])
-                        return width & 0x3FFF, height & 0x3FFF
-                    if chunk == b"VP8L" and len(head) >= 25:  # lossless
+                        size = (width & 0x3FFF, height & 0x3FFF)
+                    elif chunk == b"VP8L" and len(head) >= 25 and head[20] == 0x2F:  # lossless
                         bits = int.from_bytes(head[21:25], "little")
-                        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
-                    if chunk == b"VP8X" and len(head) >= 30:  # extended
-                        return int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1
-                    return None
-                if head[:2] == b"\xff\xd8":  # JPEG: walk the segments up to the start-of-frame marker
+                        size = ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1)
+                    elif chunk == b"VP8X" and len(head) >= 30:  # extended
+                        size = (int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1)
+                elif head[:2] == b"\xff\xd8":  # JPEG: walk the segments up to the start-of-frame marker
                     f.seek(2)
                     while True:
                         byte = f.read(1)
@@ -5605,22 +5725,24 @@ class KaggleApi:
                         while byte == b"\xff":
                             byte = f.read(1)
                         if not byte:
-                            return None
+                            break
                         marker = byte[0]
-                        if marker == 0xDA:  # start of scan: a frame header must come before it
-                            return None
-                        if marker == 0x01 or 0xD0 <= marker <= 0xD9:  # markers without a length
+                        if marker in (0xD9, 0xDA):  # end of image or start of scan: a frame header must come first
+                            break
+                        if marker in (0x00, 0x01) or 0xD0 <= marker <= 0xD8:  # stuffed 0x00 or standalone markers
                             continue
                         (length,) = struct.unpack(">H", f.read(2))
                         if length < 2:  # the length counts its own 2 bytes, so this file is corrupt
-                            return None
+                            break
                         if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
-                            height, width = struct.unpack(">xHH", f.read(5))
-                            return width, height
+                            if length >= 7:
+                                height, width = struct.unpack(">xHH", f.read(5))
+                                size = (width, height)
+                            break
                         f.seek(length - 2, os.SEEK_CUR)
         except (OSError, struct.error):
             return None
-        return None
+        return size if size and size[0] > 0 and size[1] > 0 else None
 
     @staticmethod
     def _cover_crop_rectangles(size: Optional[Tuple[int, int]]) -> List[CroppedImageRectangle]:
@@ -5636,7 +5758,7 @@ class KaggleApi:
         Returns:
             The cover image and thumbnail crop rectangles, in that order.
         """
-        width, height = size if size and size[0] > 0 and size[1] > 0 else (560, 280)
+        width, height = size if size and size[0] >= 2 and size[1] >= 1 else (560, 280)
         header_width = min(width, 2 * height) // 2 * 2  # even, so the height is exactly half
         side = min(width, height)
         rects = []
@@ -5689,7 +5811,7 @@ class KaggleApi:
                 raise Exception(response.error_message)
 
         meta_file = os.path.join(effective_path, self.DATASET_METADATA_FILE)
-        with open(meta_file, "w") as f:
+        with open(meta_file, "w", encoding="utf-8") as f:
             f.write(response.to_json(response.info))
 
         return meta_file
@@ -5842,7 +5964,9 @@ class KaggleApi:
         dataset = dataset or dataset_opt
         return self.dataset_status(dataset, format=format)
 
-    def dataset_download_file(self, dataset, file_name, path=None, force=False, quiet=True, licenses=[], unzip=False):
+    def dataset_download_file(
+        self, dataset, file_name, path=None, force=False, quiet=True, licenses=[], unzip=False, download_notice=None
+    ):
         """Download a single file for a dataset.
 
         Args:
@@ -5854,6 +5978,7 @@ class KaggleApi:
             licenses: a list of license names, e.g. ['CC0-1.0']
             unzip: if True, extract the file from the zip archive the server wraps large
                 files in, and delete the archive (default is False)
+            download_notice: optional server-provided notice to display before downloading
         """
         if "/" in dataset:
             self.validate_dataset_string(dataset)
@@ -5868,7 +5993,9 @@ class KaggleApi:
         else:
             effective_path = path
 
-        self._print_dataset_url_and_license(owner_slug, dataset_slug, dataset_version_number, licenses)
+        self._print_dataset_url_and_license(
+            owner_slug, dataset_slug, dataset_version_number, licenses, download_notice=download_notice
+        )
 
         with self.build_kaggle_client() as kaggle:
             request = ApiDownloadDatasetRequest()
@@ -5889,7 +6016,9 @@ class KaggleApi:
 
         return downloaded
 
-    def dataset_download_files(self, dataset, path=None, force=False, quiet=True, unzip=False, licenses=[]):
+    def dataset_download_files(
+        self, dataset, path=None, force=False, quiet=True, unzip=False, licenses=[], download_notice=None
+    ):
         """Downloads all files for a dataset.
 
         Args:
@@ -5899,6 +6028,7 @@ class KaggleApi:
             quiet: Suppress verbose output (default is True).
             unzip: If True, unzip files upon download (default is False).
             licenses: A list of license names, e.g. ['CC-BY-SA-4.0'].
+            download_notice: Optional server-provided notice to display before downloading.
         """
         if dataset is None:
             raise ValueError("A dataset must be specified")
@@ -5908,7 +6038,9 @@ class KaggleApi:
         else:
             effective_path = path
 
-        self._print_dataset_url_and_license(owner_slug, dataset_slug, dataset_version_number, licenses)
+        self._print_dataset_url_and_license(
+            owner_slug, dataset_slug, dataset_version_number, licenses, download_notice=download_notice
+        )
 
         with self.build_kaggle_client() as kaggle:
             request = ApiDownloadDatasetRequest()
@@ -5924,7 +6056,9 @@ class KaggleApi:
         if unzip:
             _extract_and_remove_zip(outfile, effective_path)
 
-    def _print_dataset_url_and_license(self, owner_slug, dataset_slug, dataset_version_number, licenses):
+    def _print_dataset_url_and_license(
+        self, owner_slug, dataset_slug, dataset_version_number, licenses, download_notice=None
+    ):
         if dataset_version_number is None:
             print("Dataset URL: https://www.kaggle.com/datasets/%s/%s" % (owner_slug, dataset_slug))
         else:
@@ -5935,6 +6069,9 @@ class KaggleApi:
 
         if len(licenses) > 0:
             print("License(s): %s" % (",".join(licenses)))
+
+        if download_notice:
+            print("Notice: %s" % download_notice)
 
     def dataset_download_cli(
         self, dataset, dataset_opt=None, file_name=None, path=None, unzip=False, force=False, quiet=False
@@ -5955,15 +6092,19 @@ class KaggleApi:
         """
         dataset = dataset or dataset_opt
 
-        owner_slug, dataset_slug, _ = self.split_dataset_string(dataset)
+        owner_slug, dataset_slug, dataset_version_number = self.split_dataset_string(dataset)
         request = ApiGetDatasetMetadataRequest()
         request.owner_slug = owner_slug
         request.dataset_slug = dataset_slug
+        if dataset_version_number and hasattr(request, "dataset_version_number"):
+            request.dataset_version_number = int(dataset_version_number)
         with self.build_kaggle_client() as kaggle:
             response = kaggle.datasets.dataset_api_client.get_dataset_metadata(request)
             if response.error_message:
                 raise Exception(response.error_message)
             metadata = response.info
+            raw_notice = getattr(response, "download_notice", None)
+            download_notice = raw_notice if isinstance(raw_notice, str) and raw_notice else None
 
         if metadata and metadata.licenses:
             # license_objs format is like: [{ 'name': 'CC0-1.0' }]
@@ -5973,10 +6114,25 @@ class KaggleApi:
             licenses = ["Error retrieving license. Please visit the Dataset URL to view license information."]
 
         if file_name is None:
-            self.dataset_download_files(dataset, path=path, unzip=unzip, force=force, quiet=quiet, licenses=licenses)
+            self.dataset_download_files(
+                dataset,
+                path=path,
+                unzip=unzip,
+                force=force,
+                quiet=quiet,
+                licenses=licenses,
+                download_notice=download_notice,
+            )
         else:
             self.dataset_download_file(
-                dataset, file_name, path=path, force=force, quiet=quiet, licenses=licenses, unzip=unzip
+                dataset,
+                file_name,
+                path=path,
+                force=force,
+                quiet=quiet,
+                licenses=licenses,
+                unzip=unzip,
+                download_notice=download_notice,
             )
 
     def _upload_blob(
@@ -6073,8 +6229,8 @@ class KaggleApi:
         meta_file = self.get_dataset_metadata_file(folder)
 
         # read json
-        with open(meta_file) as f:
-            meta_data = json.load(f)
+        with open(meta_file, encoding="utf-8-sig") as f:
+            meta_data = _load_metadata_json(f)
         ref = self.get_or_default(meta_data, "id", None)
         id_no = self.get_or_default(meta_data, "id_no", None)
         if not ref and not id_no:
@@ -6296,7 +6452,7 @@ class KaggleApi:
 
         meta_data = {"title": "INSERT_TITLE_HERE", "id": ref, "licenses": licenses}
         meta_file = os.path.join(folder, self.DATASET_METADATA_FILE)
-        with open(meta_file, "w") as f:
+        with open(meta_file, "w", encoding="utf-8") as f:
             json.dump(meta_data, f, indent=2)
 
         print("Data package template written to: " + meta_file)
@@ -6336,8 +6492,8 @@ class KaggleApi:
         meta_file = self.get_dataset_metadata_file(folder)
 
         # read json
-        with open(meta_file) as f:
-            meta_data = json.load(f)
+        with open(meta_file, encoding="utf-8-sig") as f:
+            meta_data = _load_metadata_json(f)
         ref = cast(str, self.get_or_fail(meta_data, "id"))
         title = cast(str, self.get_or_fail(meta_data, "title"))
         licenses = cast(List[Dict[str, str]], self.get_or_fail(meta_data, "licenses"))
@@ -7344,7 +7500,7 @@ class KaggleApi:
             "model_sources": [],
         }
         meta_file = os.path.join(folder, self.KERNEL_METADATA_FILE)
-        with open(meta_file, "w") as f:
+        with open(meta_file, "w", encoding="utf-8") as f:
             json.dump(meta_data, f, indent=2)
 
         return meta_file
@@ -7388,8 +7544,8 @@ class KaggleApi:
         if not os.path.isfile(meta_file):
             raise ValueError("Metadata file not found: " + str(meta_file))
 
-        with open(meta_file, encoding="utf-8") as f:
-            meta_data = json.load(f)
+        with open(meta_file, encoding="utf-8-sig") as f:
+            meta_data = _load_metadata_json(f)
 
         title = self.get_or_default(meta_data, "title", None)
         if title and len(cast(str, title)) < 5:
@@ -7581,8 +7737,8 @@ class KaggleApi:
             else:
                 existing_metadata_path = os.path.join(path, self.KERNEL_METADATA_FILE)
             if os.path.exists(existing_metadata_path):
-                with open(existing_metadata_path) as f:
-                    existing_metadata = json.load(f)
+                with open(existing_metadata_path, encoding="utf-8-sig") as f:
+                    existing_metadata = _load_metadata_json(f)
                     kernel = existing_metadata["id"]
                     if "INSERT_KERNEL_SLUG_HERE" in kernel:
                         raise ValueError("A kernel must be specified")
@@ -7624,8 +7780,8 @@ class KaggleApi:
             if existing_metadata:
                 file_name = existing_metadata["code_file"]
             elif os.path.isfile(metadata_path):
-                with open(metadata_path) as f:
-                    local_metadata = json.load(f)
+                with open(metadata_path, encoding="utf-8-sig") as f:
+                    local_metadata = _load_metadata_json(f)
                 # Reuse code_file only if the folder holds this same kernel; another kernel's file would be overwritten.
                 local_id = str(local_metadata.get("id", "")).lower().split("/")[:2]
                 if local_id == [owner_slug.lower(), kernel_slug.lower()]:
@@ -7691,7 +7847,7 @@ class KaggleApi:
             data["model_sources"] = server_metadata.model_data_sources
             data["docker_image"] = server_metadata.docker_image
             data["machine_shape"] = server_metadata.machine_shape
-            with open(metadata_path, "w") as f:
+            with open(metadata_path, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
 
             return effective_dir
@@ -7706,6 +7862,33 @@ class KaggleApi:
             print("Source code and metadata downloaded to " + effective_path)
         else:
             print("Source code downloaded to " + effective_path)
+
+    def _kernel_access_denied_error(
+        self,
+        owner_slug: str,
+        kernel_slug: str,
+        version: Optional[str] = None,
+        action: str = "access",
+    ) -> ValueError:
+        """Build the error for a 401/403 answer to a kernel request.
+
+        The API gives the same answer for a slug that does not exist and for a notebook the caller is not
+        allowed to see, so the message names the kernel as it was resolved (a bare slug is resolved to the
+        configured user, and a version given in the reference is kept) and the account the request was made
+        as, and lists both causes.
+        """
+        user = (getattr(self, "config_values", None) or {}).get(self.CONFIG_NAME_USER)
+        account = f"'{user}'" if user else "the account in your credentials"
+        kernel_ref = f"{owner_slug}/{kernel_slug}" if owner_slug else kernel_slug
+        if version:
+            kernel_ref = f"{kernel_ref}/{version}"
+        return ValueError(
+            f"Cannot {action} kernel '{kernel_ref}' (Permission 'kernels.get' was denied). "
+            "Either no notebook has this slug or your account may not see it. "
+            "Check the slug against the notebook URL (kaggle.com/code/OWNER/KERNEL-SLUG); for a benchmark task, "
+            "the benchmark_task_slug from get_benchmark_leaderboard can differ from it, so use the URL. "
+            f"A private notebook must be owned by or shared with {account}."
+        )
 
     def kernels_output(
         self,
@@ -7766,13 +7949,7 @@ class KaggleApi:
                 response = kaggle.kernels.kernels_api_client.list_kernel_session_output(request)
             except HTTPError as e:
                 if e.response.status_code in (401, 403):
-                    raise ValueError(
-                        f"Cannot access kernel '{kernel}' (Permission 'kernels.get' was denied). "
-                        "The most likely cause is a wrong kernel slug. "
-                        "The benchmark_task_slug returned by get_benchmark_leaderboard differs from the actual kernel slug — "
-                        "use the slug from the notebook URL (kaggle.com/code/owner/KERNEL-SLUG), not from the leaderboard. "
-                        "It can also occur if the notebook is private."
-                    )
+                    raise self._kernel_access_denied_error(owner_slug, kernel_slug, version)
                 raise
             token = response.next_page_token
 
@@ -7795,7 +7972,9 @@ class KaggleApi:
             # writing it would save the error page as the output file and still
             # report success. Fail loudly instead, like every other download.
             download_response.raise_for_status()
-            if force or self.download_needed(download_response, outfile, quiet):
+            # Every version's output is saved under the same names, so when a version is
+            # pinned a newer local copy may be another version's; only an exact match counts.
+            if force or self.download_needed(download_response, outfile, quiet, exact=bool(version)):
                 # Same path as dataset and competition files: streamed in chunks
                 # rather than held in memory, checked against Content-Length, and
                 # resumed if the connection drops. download_file does not use the
@@ -7883,13 +8062,7 @@ class KaggleApi:
                 return kaggle.kernels.kernels_api_client.get_kernel_session_status(request)
             except HTTPError as e:
                 if e.response.status_code in (401, 403):
-                    raise ValueError(
-                        f"Cannot access kernel '{kernel}' (Permission 'kernels.get' was denied). "
-                        "The most likely cause is a wrong kernel slug. "
-                        "The benchmark_task_slug returned by get_benchmark_leaderboard differs from the actual kernel slug — "
-                        "use the slug from the notebook URL (kaggle.com/code/owner/KERNEL-SLUG), not from the leaderboard. "
-                        "It can also occur if the notebook is private."
-                    )
+                    raise self._kernel_access_denied_error(owner_slug, kernel_slug, version)
                 raise
 
     def kernels_status_cli(self, kernel, kernel_opt=None):
@@ -7933,11 +8106,7 @@ class KaggleApi:
                 response = kaggle.kernels.kernels_api_client.list_kernel_session_output(request)
             except HTTPError as e:
                 if e.response.status_code in (401, 403):
-                    raise ValueError(
-                        f"Cannot access kernel '{kernel}' (Permission 'kernels.get' was denied). "
-                        "The most likely cause is a wrong kernel slug. "
-                        "Use the slug from the notebook URL (kaggle.com/code/owner/KERNEL-SLUG)."
-                    )
+                    raise self._kernel_access_denied_error(owner_slug, kernel_slug, version)
                 raise
         return response.log or ""
 
@@ -7982,12 +8151,7 @@ class KaggleApi:
                 response.raise_for_status()
             except HTTPError as e:
                 if e.response is not None and e.response.status_code in (401, 403):
-                    raise ValueError(
-                        f"Cannot stream logs for kernel '{kernel}' "
-                        "(Permission 'kernels.get' was denied). "
-                        "The most likely cause is a wrong kernel slug. "
-                        "Use the slug from the notebook URL (kaggle.com/code/owner/KERNEL-SLUG)."
-                    )
+                    raise self._kernel_access_denied_error(owner_slug, kernel_slug, version, action="stream logs for")
                 raise
 
             try:
@@ -8065,7 +8229,15 @@ class KaggleApi:
         kernel = kernel or kernel_opt
 
         if not follow:
-            print(self.kernels_logs(kernel))
+            log = self.kernels_logs(kernel)
+            print(log)
+            if not log:
+                # A queued or running session has no saved log yet; it can only be streamed.
+                print(
+                    "The log is empty. A queued or running session has no saved log yet; "
+                    f"to stream it, run: kaggle kernels logs {kernel} -f",
+                    file=sys.stderr,
+                )
             return
 
         seen_count = 0
@@ -8150,7 +8322,7 @@ class KaggleApi:
             data["description"] = model.description
             data["publishTime"] = model.publish_time
 
-            with open(meta_file, "w") as f:
+            with open(meta_file, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
             print("Metadata file written to {}".format(meta_file))
 
@@ -8258,7 +8430,7 @@ class KaggleApi:
             "provenanceSources": "",
         }
         meta_file = os.path.join(folder, self.MODEL_METADATA_FILE)
-        with open(meta_file, "w") as f:
+        with open(meta_file, "w", encoding="utf-8") as f:
             json.dump(meta_data, f, indent=2)
 
         print("Model template written to: " + meta_file)
@@ -8283,8 +8455,8 @@ class KaggleApi:
         meta_file = self.get_model_metadata_file(folder)
 
         # read json
-        with open(meta_file) as f:
-            meta_data = json.load(f)
+        with open(meta_file, encoding="utf-8-sig") as f:
+            meta_data = _load_metadata_json(f)
         owner_slug = self.get_or_fail(meta_data, "ownerSlug")
         slug = self.get_or_fail(meta_data, "slug")
         title = self.get_or_fail(meta_data, "title")
@@ -8391,8 +8563,8 @@ class KaggleApi:
         meta_file = self.get_model_metadata_file(folder)
 
         # read json
-        with open(meta_file) as f:
-            meta_data = json.load(f)
+        with open(meta_file, encoding="utf-8-sig") as f:
+            meta_data = _load_metadata_json(f)
         owner_slug = self.get_or_fail(meta_data, "ownerSlug")
         slug = self.get_or_fail(meta_data, "slug")
         title = self.get_or_default(meta_data, "title", None)
@@ -8536,7 +8708,7 @@ class KaggleApi:
                 )
             data["externalBaseModelUrl"] = mi.external_base_model_url
 
-            with open(meta_file, "w") as f:
+            with open(meta_file, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
             print("Metadata file written to {}".format(meta_file))
 
@@ -8580,7 +8752,7 @@ class KaggleApi:
             "externalBaseModelUrl": "",
         }
         meta_file = os.path.join(folder, self.MODEL_INSTANCE_METADATA_FILE)
-        with open(meta_file, "w") as f:
+        with open(meta_file, "w", encoding="utf-8") as f:
             json.dump(meta_data, f, indent=2)
 
         print("Model Instance template written to: " + meta_file)
@@ -8613,8 +8785,8 @@ class KaggleApi:
         meta_file = self.get_model_instance_metadata_file(folder)
 
         # read json
-        with open(meta_file) as f:
-            meta_data = json.load(f)
+        with open(meta_file, encoding="utf-8-sig") as f:
+            meta_data = _load_metadata_json(f)
         owner_slug = self.get_or_fail(meta_data, "ownerSlug")
         model_slug = self.get_or_fail(meta_data, "modelSlug")
         instance_slug = self.get_or_fail(meta_data, "instanceSlug")
@@ -8856,8 +9028,8 @@ class KaggleApi:
         meta_file = self.get_model_instance_metadata_file(folder)
 
         # read json
-        with open(meta_file) as f:
-            meta_data = json.load(f)
+        with open(meta_file, encoding="utf-8-sig") as f:
+            meta_data = _load_metadata_json(f)
         owner_slug = self.get_or_fail(meta_data, "ownerSlug")
         model_slug = self.get_or_fail(meta_data, "modelSlug")
         framework = self.get_or_fail(meta_data, "framework")
@@ -10898,7 +11070,7 @@ class KaggleApi:
                 print(f"Example file already exists at '{example_file}', skipping.", file=sys.stderr)
             return
 
-        with open(example_file, "w") as f:
+        with open(example_file, "w", encoding="utf-8") as f:
             f.write(BENCHMARKS_EXAMPLE_TASK)
 
         if not quiet:
@@ -10911,7 +11083,7 @@ class KaggleApi:
                 print(f"Reference file already exists at '{ref_file}', skipping.", file=sys.stderr)
             return
 
-        with open(ref_file, "w") as f:
+        with open(ref_file, "w", encoding="utf-8") as f:
             f.write(BENCHMARKS_SYNTAX_REF)
 
         if not quiet:
@@ -11013,8 +11185,11 @@ class KaggleApi:
         if not file.endswith(".py"):
             raise ValueError(f"File '{file}' must be a Python (.py) file.")
 
-        with open(file) as f:
-            content = f.read()
+        try:
+            with open(file, encoding="utf-8-sig") as f:
+                content = f.read()
+        except UnicodeDecodeError as e:
+            raise ValueError(f"{file} is not UTF-8 encoded, please re-save it as UTF-8") from e
         self._validate_task_in_file(task, file, content)
 
         task_slug = slugify(task)

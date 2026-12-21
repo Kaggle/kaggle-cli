@@ -256,7 +256,7 @@ class TestAuthenticate(unittest.TestCase):
         self.assertIn("KGAT_", output)
         self.assertIn("32 hexadecimal", output)
 
-    @patch.object(KaggleApi, "_introspect_token", return_value="dinosaur")
+    @patch.object(KaggleApi, "_introspect_token", return_value=("dinosaur", None))
     @patch("kaggle.api.kaggle_api_extended.get_access_token_from_env")
     def test_valid_kgat_token_in_access_token_succeeds(self, mock_get_token, mock_introspect):
         token = "KGAT_0123456789abcdef0123456789abcdef"
@@ -280,7 +280,7 @@ class TestAuthenticate(unittest.TestCase):
         mock_build_client.return_value.__exit__.return_value = False
 
         api = KaggleApi()
-        self.assertIsNone(api._introspect_token("KGAT_0123456789abcdef0123456789abcdef"))
+        self.assertEqual(api._introspect_token("KGAT_0123456789abcdef0123456789abcdef"), (None, None))
 
     def test_kgat_token_in_kaggle_json_token_field_is_rejected(self):
         api = KaggleApi()
@@ -354,7 +354,7 @@ class TestAuthenticate(unittest.TestCase):
         output = captured.getvalue()
         self.assertIn("KEY=VALUE", output)
 
-    @patch.object(KaggleApi, "_introspect_token", return_value="dinosaur")
+    @patch.object(KaggleApi, "_introspect_token", return_value=("dinosaur", None))
     @patch("kaggle.api.kaggle_api_extended.get_access_token_from_env")
     def test_oauth_bearer_token_in_access_token_succeeds(self, mock_get_token, mock_introspect):
         oauth_token = "CfDJ8N2_fake_encrypted_oauth_access_token_payload"

@@ -14,6 +14,8 @@ This reference covers how to use the `kaggle` CLI to manage Kaggle Benchmark tas
 kaggle benchmarks (alias: kaggle b)
 ├── auth              — Fetch Model Proxy credentials
 ├── init              — Fetch credentials + setup local dev environment
+├── quota             — Check Model Proxy spend
+├── leaderboard       — View or download benchmark results
 ├── tasks (alias: t)  — Manage benchmark tasks
 │   ├── push          — Upload a task from a .py file
 │   ├── run           — Run a task against model(s)
@@ -453,6 +455,29 @@ kaggle b t logs my-task -m gemini-2.5-pro -m claude-sonnet-4
 
 ## Additional Commands
 
+### `kaggle benchmarks quota`
+
+Check Model Proxy inference spend in USD by refill period. Each row shows
+the amount used, the remaining balance, the total, and the next refill time.
+Use `kaggle quota` for GPU and TPU hours.
+
+```bash
+kaggle benchmarks quota
+kaggle b quota --format json
+```
+
+### `kaggle benchmarks leaderboard`
+
+Pass the benchmark handle and choose `--show` for terminal output or
+`--download` for a CSV file. Use `--version` to select a benchmark version
+and `-p, --path` to choose the download folder.
+
+```bash
+kaggle benchmarks leaderboard owner/my-benchmark --show
+kaggle b leaderboard owner/my-benchmark --version 2 --show --format json
+kaggle b leaderboard owner/my-benchmark --download -p results
+```
+
 ### `kaggle benchmarks tasks list`
 
 **Usage:**
@@ -589,12 +614,12 @@ Lists discussion topics for a benchmark.
 **Usage:**
 
 ```bash
-kaggle benchmarks topics list [BENCHMARK] [options]
+kaggle benchmarks topics list <BENCHMARK> [options]
 ```
 
 **Arguments:**
 
-- `[BENCHMARK]`: Benchmark reference.
+- `<BENCHMARK>` uses the form `owner/benchmark-slug`.
 
 **Options:**
 
@@ -608,8 +633,8 @@ kaggle benchmarks topics list [BENCHMARK] [options]
 **Examples:**
 
 ```bash
-kaggle benchmarks topics list my-benchmark
-kaggle b topics list my-benchmark --sort-by recent --page-size 50
+kaggle benchmarks topics list owner/my-benchmark
+kaggle b topics list owner/my-benchmark --sort-by recent --page-size 50
 ```
 
 **Purpose:** Browse benchmark discussions before opening a specific topic.
@@ -643,15 +668,22 @@ kaggle benchmarks topics show <TOPIC_REF> [TOPIC_ID] [options]
 **Examples:**
 
 ```bash
-kaggle benchmarks topics show my-benchmark/12345
-kaggle benchmarks topics show my-benchmark 12345
+kaggle benchmarks topics show owner/my-benchmark/12345
+kaggle benchmarks topics show owner/my-benchmark 12345
 ```
 
 **Purpose:** Read a benchmark discussion topic and its comments.
 
 ## Task Name Normalization
 
-Task names are automatically normalized to URL-safe slugs:
+For `run`, `status`, `download`, `log`, and `publish`, use `my-task` for your
+own task or `owner/my-task` to specify an owner. The CLI normalizes each
+segment and preserves the slash.
+
+For `push`, pass only the bare task name (`my-task`). The CLI normalizes
+`owner/my-task` to `owner-my-task`, which fails validation against
+`@task(name="My Task")`.
+
 - `my_task` → `my-task`
 - `My Test Task` → `my-test-task`
 - `My Task` → `my-task`

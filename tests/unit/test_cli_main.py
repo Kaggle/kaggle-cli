@@ -87,6 +87,7 @@ def test_main_http_error_401_exits_with_error(monkeypatch, mock_api):
 
     assert excinfo.value.code == 1
     assert "Authentication required" in captured_out.getvalue()
+    mock_api.clear_cached_access_token_username.assert_called_once_with()
 
 
 def test_main_http_error_generic_exits_with_error(monkeypatch, mock_api):

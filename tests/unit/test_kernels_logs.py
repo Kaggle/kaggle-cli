@@ -425,15 +425,28 @@ class TestKernelsLogs(unittest.TestCase):
         self.assertEqual(captured.getvalue(), "only-line\n")
 
     @patch.object(KaggleApi, "kernels_logs")
-    def test_kernels_logs_cli_empty_log(self, mock_logs):
-        mock_logs.return_value = ""
-        captured = io.StringIO()
-        sys.stdout = captured
+    def test_kernels_logs_cli_log_has_no_hint(self, mock_logs):
+        mock_logs.return_value = "Line 1"
+        out, err = io.StringIO(), io.StringIO()
+        sys.stdout, sys.stderr = out, err
         try:
             self.api.kernels_logs_cli("owner/kernel-slug")
         finally:
-            sys.stdout = sys.__stdout__
-        self.assertEqual(captured.getvalue(), "\n")
+            sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
+        self.assertEqual(out.getvalue(), "Line 1\n")
+        self.assertEqual(err.getvalue(), "")
+
+    @patch.object(KaggleApi, "kernels_logs")
+    def test_kernels_logs_cli_empty_log(self, mock_logs):
+        mock_logs.return_value = ""
+        out, err = io.StringIO(), io.StringIO()
+        sys.stdout, sys.stderr = out, err
+        try:
+            self.api.kernels_logs_cli("owner/kernel-slug")
+        finally:
+            sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
+        self.assertEqual(out.getvalue(), "\n")  # stdout unchanged for scripts
+        self.assertIn("kaggle kernels logs owner/kernel-slug -f", err.getvalue())
 
     @patch.object(KaggleApi, "kernels_logs_stream")
     @patch.object(KaggleApi, "kernels_logs")

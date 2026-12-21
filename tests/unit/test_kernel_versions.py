@@ -1,8 +1,11 @@
 # coding=utf-8
+import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
+from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, "../../src")
@@ -135,6 +138,75 @@ class TestNoVersionIsUnchanged(_KernelRequestTestCase):
 
         request = self._sent(kaggle.kernels.kernels_api_client.list_kernel_session_output)
         self.assertEqual(request.version_label, "")
+
+
+class TestOutputOfAPinnedVersion(_KernelRequestTestCase):
+    """Every version's output is saved under the same names, so a newer local copy of a file
+    may belong to another version and must not count as the requested version's output."""
+
+    LAST_MODIFIED = "Mon, 16 Nov 2026 10:00:00 GMT"
+
+    def setUp(self):
+        super().setUp()
+        self.target = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.target, True)
+        self.outfile = os.path.join(self.target, "submission.csv")
+        with open(self.outfile, "wb") as f:
+            f.write(b"id,label\n1,999\n")
+
+    def _set_local_date(self, last_modified):
+        # The same conversion download_file uses when it stamps a finished download.
+        remote_date = datetime.strptime(last_modified, "%a, %d %b %Y %H:%M:%S %Z")
+        stamp = time.mktime(remote_date.timetuple())
+        os.utime(self.outfile, times=(stamp, stamp))
+
+    def _kernels_output(self, mock_client, kernel, size):
+        kaggle = self._mock_client(mock_client)
+        kaggle.kernels.kernels_api_client.list_kernel_session_output.return_value = MagicMock(
+            files=[MagicMock(file_name="submission.csv", url="https://storage.example.com/submission.csv")],
+            log=None,
+            next_page_token="",
+        )
+        download_response = MagicMock()
+        download_response.headers = {"Last-Modified": self.LAST_MODIFIED, "Content-Length": str(size)}
+        with (
+            patch("kaggle.api.kaggle_api_extended.requests.get", return_value=download_response),
+            patch.object(KaggleApi, "download_file") as mock_download_file,
+        ):
+            self.api.kernels_output(kernel, self.target)
+        return mock_download_file
+
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_newer_local_copy_is_replaced_for_a_pinned_version(self, mock_client):
+        self._set_local_date("Tue, 17 Nov 2026 10:00:00 GMT")
+
+        download_file = self._kernels_output(mock_client, "owner/my-slug/2", size=8)
+
+        download_file.assert_called_once()
+
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_same_size_but_different_date_is_replaced_for_a_pinned_version(self, mock_client):
+        self._set_local_date("Tue, 17 Nov 2026 10:00:00 GMT")
+
+        download_file = self._kernels_output(mock_client, "owner/my-slug/2", size=os.path.getsize(self.outfile))
+
+        download_file.assert_called_once()
+
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_newer_local_copy_is_kept_without_a_version(self, mock_client):
+        self._set_local_date("Tue, 17 Nov 2026 10:00:00 GMT")
+
+        download_file = self._kernels_output(mock_client, "owner/my-slug", size=8)
+
+        download_file.assert_not_called()
+
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_exact_copy_of_a_pinned_version_is_not_downloaded_again(self, mock_client):
+        self._set_local_date(self.LAST_MODIFIED)
+
+        download_file = self._kernels_output(mock_client, "owner/my-slug/2", size=os.path.getsize(self.outfile))
+
+        download_file.assert_not_called()
 
 
 class TestFollowSendsTheVersionAsAQueryParameter(unittest.TestCase):
