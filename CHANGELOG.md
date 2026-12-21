@@ -5,6 +5,7 @@ Changelog
 
 ### 2.2.6
 
+* Use `--page-name` instead of `--name` in the competition creation walkthrough (`docs/competition_creation.md`)
 * Make the "Permission 'kernels.get' was denied" error of `kaggle kernels status`, `output` and `logs` fit every notebook. It said the most likely cause was the benchmark leaderboard's `benchmark_task_slug`, which only applies to benchmark tasks. It now says the slug either matches no notebook or names one the account may not see, shows the kernel as resolved (a bare slug is resolved to the configured user), and names the account the request was made as
 * Print the next page token in `kaggle competitions submissions` when there are more submissions. The command took `--page-token` but never printed a token, so only the first page could be listed, at most 200 submissions. With `-v` or `--format csv`/`json` the token goes to stderr so the output stays parseable
 * Print a stderr hint pointing to `-f` when `kaggle kernels logs` finds no saved log (e.g., while a session is queued or running)
@@ -24,6 +25,7 @@ Changelog
 * Fix every `kaggle` command failing with `ModuleNotFoundError: No module named 'six'` when installed alongside `python-dateutil` 4.0.0 or newer. `kaggle.models.upload_file` imported `six` without declaring it, and only got it through `python-dateutil`, which dropped `six` in 4.0.0
 * Show every column in `kaggle benchmarks leaderboard` for Game Arena leaderboards (`kaggle/game-arena`, `kaggle/chess-text`, `kaggle/poker-heads-up`, ...). Their columns share an empty task slug, so all but the last collapsed into one and the headline score was dropped from `--show` and `--download`
 * Validate bare slugs in `kaggle kernels delete` and require an explicit owner when no username is configured, before confirmation or API access
+* Reject kernel version numbers in `kaggle kernels delete`, including whitespace-only ones, to prevent unintentionally deleting an entire kernel when targeting a single version, and stop advertising a version in the `kernels delete` and `kernels topics list` help
 * Clear stale CPU/GPU image pins when pushing a TPU notebook pulled from a CPU/GPU session
 * Add `--public` to `kaggle competitions leaderboard`, which returns the public leaderboard from `--show`. Once a competition has concluded `--show` returns the final leaderboard and `--download` returns the public one, and neither said which
 * Fix `kaggle datasets create/version` (and other uploads) failing on Windows with `[Errno 2] No such file or directory` when the path uses forward slashes, such as `C:/data` from Git Bash: the resumable-upload state file name kept the `/` separators and pointed into sub-directories that do not exist
@@ -40,7 +42,6 @@ Changelog
 * Honor the version in `<owner>/<kernel>/<version>` for `kaggle kernels pull`, `output`, `status`, `files` and `logs`, which previously returned 403 for `pull` and acted on the latest version for the others
 * Clarify in `--accelerator` help and kernels docs that `NvidiaTeslaT4` maps to GPU T4 x2 and `TpuV5E8` maps to TPU v5e-8
 * Reject dataset version numbers in `kaggle datasets delete` to prevent unintentionally deleting an entire dataset when targeting a single version
-* Reject kernel version numbers in `kaggle kernels delete`, including whitespace-only ones, to prevent unintentionally deleting an entire kernel when targeting a single version, and stop advertising a version in the `kernels delete` and `kernels topics list` help
 * Show why a submission failed in `kaggle competitions submission <ref>`, which already comes back in the API response but was not displayed
 * Honor `-k/--kernel` in `kaggle kernels pull`, which was ignored when the positional kernel argument was omitted, causing the CLI to fall back to the local `kernel-metadata.json` and pull a different kernel
 * Refuse to write a `kaggle kernels output` file whose server-supplied name resolves outside the requested `--path` directory
