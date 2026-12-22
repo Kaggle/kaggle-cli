@@ -15,6 +15,19 @@ from kagglesdk.datasets.types.dataset_enums import (
 from kagglesdk.datasets.types.dataset_api_service import ApiListDatasetsResponse
 
 
+def test_datasets_list_sorts_by_usability(parser, api):
+    client = api.build_kaggle_client.return_value.__enter__.return_value
+    list_datasets = client.datasets.dataset_api_client.list_datasets
+    list_datasets.return_value = ApiListDatasetsResponse()
+    command, kwargs = parser.dispatch(["datasets", "list", "--sort-by", "usability", "--search", "iris"])
+    command(**kwargs)
+
+    list_datasets.assert_called_once()
+    request = list_datasets.call_args.args[0]
+    assert request.sort_by == DatasetSortBy.DATASET_SORT_BY_USABILITY
+    assert request.search == "iris"
+
+
 class TestDatasetList(unittest.TestCase):
     """Tests for dataset_list and dataset_list_with_response."""
 
