@@ -59,7 +59,7 @@ from slugify import slugify
 from tqdm import tqdm
 from urllib3.util.retry import Retry
 from google.protobuf import field_mask_pb2
-from packaging.version import parse
+from packaging.version import InvalidVersion, parse
 
 import kaggle
 from kagglesdk import get_access_token_from_env, KaggleClient, KaggleCredentials, KaggleEnv, KaggleOAuth  # type: ignore[attr-defined]
@@ -10408,12 +10408,16 @@ class KaggleApi:
         latest_version_str = response.headers.get("X-Kaggle-APIVersion")
         if latest_version_str:
             current_version = parse(kaggle.__version__)
-            latest_version = parse(latest_version_str)
+            try:
+                latest_version = parse(latest_version_str)
+            except InvalidVersion:
+                return
             if latest_version > current_version:
                 print(
                     "Warning: Looks like you're using an outdated `kaggle` "
                     f"version (installed: {current_version}), please consider "
-                    f"upgrading to the latest version ({latest_version_str})"
+                    f"upgrading to the latest version ({latest_version_str})",
+                    file=sys.stderr,
                 )
                 self.already_printed_version_warning = True
 
