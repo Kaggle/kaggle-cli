@@ -99,7 +99,7 @@ kaggle competitions download <COMPETITION> [options]
 
 **Options:**
 
-*   `-f, --file <FILE_NAME>`: Specific file to download (downloads all if not specified). A file inside a folder, such as `train/labels.csv`, keeps that folder under the download path.
+*   `-f, --file <FILE_NAME>`: Download one file (e.g. `train/labels.csv`) or end the path with `/` to include all files in a folder and its subfolders (e.g. `train/`). Both keep the folder structure under the download path. Omit this option to download all competition files.
 *   `-p, --path <PATH>`: Folder to download files to (defaults to current directory).
 *   `-w, --wp`: Download files to the current working path (equivalent to `-p .`).
 *   `--unzip`: Unzip the downloaded file (deletes the .zip file afterwards).
@@ -130,6 +130,12 @@ kaggle competitions download <COMPETITION> [options]
 
     ```bash
     kaggle competitions download titanic -p data --unzip
+    ```
+
+5.  Download the `kaggle_evaluation/` folder into `data/kaggle_evaluation/`. The CLI lists only this folder and its subfolders. It downloads each file separately and keeps completed files if a later request fails. An empty or missing folder returns an error.
+
+    ```bash
+    kaggle competitions download rsna-intracranial-aneurysm-detection -f kaggle_evaluation/ -p data
     ```
 
 **Purpose:**
