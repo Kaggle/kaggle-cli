@@ -9646,21 +9646,15 @@ class KaggleApi:
             return data[key]
         return default
 
-    def get_bool(self, data: Dict[str, Union[str, bool]], key: str, default: bool) -> bool:
-        if key in data:
-            val = data[key]
-            if isinstance(val, str):
-                val = val.lower()
-                if val == "true":
-                    return True
-                elif val == "false":
-                    return False
-                else:
-                    raise ValueError("Invalid boolean value: " + val)
-            if isinstance(val, bool):
-                return val
-            raise ValueError("Invalid boolean value: " + val)
-        return default
+    def get_bool(self, data: Mapping[str, object], key: str, default: bool) -> bool:
+        value = data.get(key, default)
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            value = value.lower()
+            if value in ("true", "false"):
+                return value == "true"
+        raise ValueError(f"Invalid boolean value for '{key}'. Expected true or false.")
 
     def get_dataset_metadata_file(self, folder: str) -> str:
         meta_file = os.path.join(folder, self.DATASET_METADATA_FILE)
