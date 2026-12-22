@@ -1,6 +1,9 @@
 # coding=utf-8
+import csv
+import io
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, "../..")
@@ -72,6 +75,25 @@ class TestLeaderboardPublicFlag(_LeaderboardTestCase):
 
 
 class TestLeaderboardCliForwardsPublic(_LeaderboardTestCase):
+
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_csv_exports_unicode_team_names_on_legacy_stdout(self, mock_client):
+        kaggle = self._patch_client(mock_client)
+        response = kaggle.competitions.competition_api_client.get_leaderboard.return_value
+        names = ["Café", 'Team "A", 東京']
+        response.submissions = [
+            SimpleNamespace(team_id=i, team_name=name, submission_date="2026-01-01", score="1")
+            for i, name in enumerate(names)
+        ]
+        raw = io.BytesIO()
+        with io.TextIOWrapper(raw, encoding="latin-1", newline="\r\n") as stdout, patch("sys.stdout", stdout):
+            self.api.competition_leaderboard_cli("my-comp", view=True, csv_display=True)
+            stdout.flush()
+            rows = list(csv.reader(io.StringIO(raw.getvalue().decode("utf-8"), newline="")))
+            self.assertEqual(stdout.encoding, "latin-1")
+
+        self.assertEqual(rows[0], ["teamId", "teamName", "submissionDate", "score"])
+        self.assertEqual([row[1] for row in rows[1:]], names)
 
     @patch.object(KaggleApi, "competition_leaderboard_view")
     def test_cli_forwards_public_to_view(self, mock_view):

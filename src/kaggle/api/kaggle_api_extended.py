@@ -17,6 +17,7 @@
 # coding=utf-8
 from __future__ import print_function
 
+import codecs
 import csv
 import hashlib
 from datetime import datetime, timezone
@@ -9571,7 +9572,13 @@ class KaggleApi:
         """
         if labels is None:
             labels = fields
-        writer = csv.writer(sys.stdout)
+        # Encode the whole CSV consistently and let csv.writer own line endings.
+        # Text-only streams such as StringIO already accept Unicode directly.
+        if isinstance(sys.stdout, io.TextIOWrapper):
+            sys.stdout.flush()
+            writer = csv.writer(codecs.getwriter("utf-8")(sys.stdout.buffer))
+        else:
+            writer = csv.writer(sys.stdout)
         writer.writerow(labels)
         for i in items:
             i_fields = [self.string(getattr(i, self.camel_to_snake(f))) for f in fields]
