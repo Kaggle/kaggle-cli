@@ -3,6 +3,8 @@ Changelog
 
 ### Next
 
+* Fix `--language`, `--kernel-type` and `--output-type` in `kaggle kernels list` when used with `--search`. A language or output type matched nothing, and `--kernel-type notebook` returned scripts. Also list `visualization` instead of `visualizations`, which was never accepted, in the `--output-type` help and docs
+
 ### 2.2.6
 
 * Use `--page-name` instead of `--name` in the competition creation walkthrough (`docs/competition_creation.md`)

@@ -25,7 +25,7 @@ kaggle kernels list [options]
 *   `--user <USER>`: Filter by a specific user.
 *   `--language <LANGUAGE>`: Filter by language (`all`, `python`, `r`, `sqlite`, `julia`).
 *   `--kernel-type <TYPE>`: Filter by kernel type (`all`, `script`, `notebook`).
-*   `--output-type <TYPE>`: Filter by output type (`all`, `visualizations`, `data`).
+*   `--output-type <TYPE>`: Filter by output type (`all`, `visualization`, `data`).
 *   `--sort-by <SORT_BY>`: Sort results (`hotness`, `commentCount`, `dateCreated`, `dateRun`, `relevance`, `scoreAscending`, `scoreDescending`, `viewCount`, `voteCount`). Default: `hotness`.
 
 **Examples:**
