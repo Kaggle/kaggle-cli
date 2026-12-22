@@ -7,6 +7,7 @@ import time
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime
+from email.utils import parsedate
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, "../../src")
@@ -252,10 +253,18 @@ class TestDownloadNeeded(unittest.TestCase):
         return response
 
     def _set_local_date(self, last_modified):
-        # The same conversion download_file uses when it stamps a finished download.
-        remote_date = datetime.strptime(last_modified, "%a, %d %b %Y %H:%M:%S %Z")
-        stamp = time.mktime(remote_date.timetuple())
+        stamp = time.mktime(parsedate(last_modified))
         os.utime(self.outfile, times=(stamp, stamp))
+
+    def test_download_and_cache_check_agree_on_http_dates(self):
+        for header in ("Fri, 03 Nov 2023 22:06:42 GMT", "Friday, 03-Nov-23 22:06:42 GMT"):
+            with self.subTest(last_modified=header):
+                response = self._response(size=4, last_modified=header)
+                response.iter_content.return_value = [b"data"]
+                self.api.download_file(response, self.outfile, http_client=None)
+
+                self.assertEqual(os.path.getmtime(self.outfile), datetime(2023, 11, 3, 22, 6, 42).timestamp())
+                self.assertFalse(self.api.download_needed(response, self.outfile, exact=True))
 
     def test_newer_local_copy_is_kept_for_an_unpinned_request(self):
         self._set_local_date("Tue, 17 Nov 2026 10:00:00 GMT")

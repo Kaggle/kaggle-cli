@@ -20,6 +20,7 @@ from __future__ import print_function
 import csv
 import hashlib
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from enum import Enum
 import io
 import contextlib
@@ -573,6 +574,12 @@ def safe_extract_tar(t: tarfile.TarFile, path: str) -> None:
                 )
         safe_members.append(member)
     t.extractall(base, members=safe_members)
+
+
+def _parse_http_date(value: str) -> datetime:
+    # HTTP dates use English names regardless of LC_TIME. Keep the naive GMT
+    # clock value so existing downloads still match their cached timestamps.
+    return parsedate_to_datetime(value).replace(tzinfo=None)
 
 
 def _resolve_download_path(destination: str, file_name: str, url: str) -> str:
@@ -1371,10 +1378,10 @@ class KaggleApi:
 
         # Try HTTP-date format (e.g. "Wed, 26 Mar 2026 00:00:00 GMT")
         try:
-            retry_date = datetime.strptime(retry_after, "%a, %d %b %Y %H:%M:%S %Z")
+            retry_date = _parse_http_date(retry_after)
             delay = (retry_date - datetime.now(timezone.utc).replace(tzinfo=None)).total_seconds()
             return max(0.0, delay)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             pass
 
         return None
@@ -6703,7 +6710,7 @@ class KaggleApi:
         if last_modified is None:
             remote_date = datetime.now()
         else:
-            remote_date = datetime.strptime(response.headers["Last-Modified"], "%a, %d %b %Y %H:%M:%S %Z")
+            remote_date = _parse_http_date(last_modified)
         remote_date_timestamp = time.mktime(remote_date.timetuple())
 
         # Check if file is resumable
@@ -9506,7 +9513,7 @@ class KaggleApi:
             if last_modified is None:
                 remote_date = datetime.now()
             else:
-                remote_date = datetime.strptime(response.headers["Last-Modified"], "%a, %d %b %Y %H:%M:%S %Z")
+                remote_date = _parse_http_date(last_modified)
             file_exists = os.path.isfile(outfile)
             if file_exists:
                 local_date = datetime.fromtimestamp(os.path.getmtime(outfile))
