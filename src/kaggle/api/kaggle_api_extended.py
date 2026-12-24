@@ -1228,8 +1228,9 @@ class KaggleApi:
     valid_list_kernel_types = ["all", "script", "notebook"]
     valid_list_output_types = ["all", "visualization", "data"]
     # Maps the filter values above to the exact names the server matches when there is a
-    # search term. Without one it ignores case. "all" is not mapped, it has to stay lowercase.
+    # search term. Without one it ignores case. "all" has to stay lowercase.
     _KERNELS_LIST_FILTER_NAMES: Dict[str, str] = {
+        "all": "all",
         "python": "Python",
         "r": "R",
         "sqlite": "SQLite",
@@ -7051,9 +7052,9 @@ class KaggleApi:
             self._set_paging(request, page_size, page_token, page)
             request.group = group_val
             request.user = user or ""
-            request.language = filter_names.get(language, language) if language else "all"
-            request.kernel_type = filter_names.get(kernel_type, kernel_type) if kernel_type else "all"
-            request.output_type = filter_names.get(output_type, output_type) if output_type else "all"
+            request.language = filter_names[language or "all"]
+            request.kernel_type = filter_names[kernel_type or "all"]
+            request.output_type = filter_names[output_type or "all"]
             request.sort_by = sort_by_val
             request.dataset = dataset or ""
             request.competition = competition or ""

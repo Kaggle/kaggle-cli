@@ -69,9 +69,8 @@ class TestKernelsListFilterValues(unittest.TestCase):
     def test_every_accepted_value_has_a_server_name(self):
         for argument, values, _ in FILTERS:
             for value in values:
-                if value != "all":
-                    with self.subTest(argument=argument, value=value):
-                        self.assertIn(value, KaggleApi._KERNELS_LIST_FILTER_NAMES)
+                with self.subTest(argument=argument, value=value):
+                    self.assertIn(value, KaggleApi._KERNELS_LIST_FILTER_NAMES)
 
     def test_help_lists_the_accepted_values(self):
         for argument, values, help_text in FILTERS:
