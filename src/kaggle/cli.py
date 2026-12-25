@@ -3121,7 +3121,7 @@ options a specific command accepts."""
     param_kernel_output_type = (
         "Search for specific kernel output types. "
         "Default is 'all'.  Valid options are 'all', "
-        "'visualizations', and 'data'"
+        "'visualization', and 'data'"
     )
     param_kernel_sort_by = (
         "Sort list results. Default is 'hotness'. Valid "

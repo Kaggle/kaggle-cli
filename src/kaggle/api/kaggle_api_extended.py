@@ -1227,6 +1227,19 @@ class KaggleApi:
     valid_list_languages = ["all", "python", "r", "sqlite", "julia"]
     valid_list_kernel_types = ["all", "script", "notebook"]
     valid_list_output_types = ["all", "visualization", "data"]
+    # Maps the filter values above to the exact names the server matches when there is a
+    # search term. Without one it ignores case. "all" has to stay lowercase.
+    _KERNELS_LIST_FILTER_NAMES: Dict[str, str] = {
+        "all": "all",
+        "python": "Python",
+        "r": "R",
+        "sqlite": "SQLite",
+        "julia": "Julia",
+        "script": "Script",
+        "notebook": "Notebook",
+        "visualization": "Visualization",
+        "data": "Data",
+    }
     valid_list_sort_by = [
         "hotness",
         "commentCount",
@@ -7033,14 +7046,15 @@ class KaggleApi:
             group = "profile"
         group_val = self.lookup_enum(KernelsListViewType, KernelsListViewType.EVERYONE, group)
 
+        filter_names = self._KERNELS_LIST_FILTER_NAMES
         with self.build_kaggle_client() as kaggle:
             request = ApiListKernelsRequest()
             self._set_paging(request, page_size, page_token, page)
             request.group = group_val
             request.user = user or ""
-            request.language = language or "all"
-            request.kernel_type = kernel_type or "all"
-            request.output_type = output_type or "all"
+            request.language = filter_names[language or "all"]
+            request.kernel_type = filter_names[kernel_type or "all"]
+            request.output_type = filter_names[output_type or "all"]
             request.sort_by = sort_by_val
             request.dataset = dataset or ""
             request.competition = competition or ""
