@@ -126,6 +126,24 @@ class TestDatasetCreate(unittest.TestCase):
                 self.api.dataset_create_new(tmpdir)
             self.assertIn("The dataset slug must be between 6 and 50 characters", str(context.exception))
 
+    @patch.object(KaggleApi, "dataset_status", side_effect=HTTPError())
+    @patch.object(KaggleApi, "upload_files")
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_dataset_create_new_checks_slug_characters_before_upload(self, mock_client, mock_upload, mock_status):
+        metadata = self._get_valid_metadata()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            metadata["id"] = "testuser/my_dataset_name"
+            self._write_metadata(tmpdir, metadata)
+            with self.assertRaises(ValueError) as context:
+                self.api.dataset_create_new(tmpdir)
+            self.assertIn('can only contain alphanumeric or "-" characters', str(context.exception))
+            mock_upload.assert_not_called()
+
+            metadata["id"] = "testuser/My-Dataset-2"
+            self._write_metadata(tmpdir, metadata)
+            self.api.dataset_create_new(tmpdir)
+            mock_upload.assert_called_once()
+
     def test_dataset_create_new_short_title_fails(self):
         metadata = self._get_valid_metadata()
         metadata["title"] = "abc"

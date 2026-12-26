@@ -6523,6 +6523,8 @@ class KaggleApi:
             raise ValueError("Please specify exactly one license")
         if len(dataset_slug) < 6 or len(dataset_slug) > 50:
             raise ValueError("The dataset slug must be between 6 and 50 characters")
+        if not re.fullmatch(r"[A-Za-z0-9-]+", dataset_slug):
+            raise ValueError('The dataset slug can only contain alphanumeric or "-" characters')
         if len(title) < 6 or len(title) > 50:
             raise ValueError("The dataset title must be between 6 and 50 characters")
         resources = meta_data.get("resources")
