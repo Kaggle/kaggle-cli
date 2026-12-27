@@ -8179,10 +8179,14 @@ class KaggleApi:
 
     def _iter_sse_events(self, response) -> Iterator[Dict[str, str]]:
         """Parse `data:` lines from a live SSE response, stopping on the sentinel."""
-        for raw_line in response.iter_lines(decode_unicode=True):
-            if not raw_line or not raw_line.startswith("data:"):
+        # SSE is always UTF-8, but without a charset in the header `requests` decodes text as
+        # Latin-1. That garbles it and also ends lines at byte 0x85, which is part of characters
+        # like "✅". So split the raw bytes, then decode each line.
+        for raw_line in response.iter_lines():
+            line = raw_line.decode("utf-8", errors="replace")
+            if not line.startswith("data:"):
                 continue
-            payload = raw_line[len("data:") :].lstrip()
+            payload = line[len("data:") :].lstrip()
             if payload == self._LOG_STREAM_END_SENTINEL:
                 return
             try:

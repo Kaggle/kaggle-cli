@@ -3,6 +3,7 @@ Changelog
 
 ### Next
 
+* Show non-ASCII text correctly in `kaggle kernels logs --follow`. The live log was decoded as Latin-1 instead of UTF-8, so progress bars, emoji and most non-English text were garbled, and a line with a character such as `✅` was cut off there and printed as a raw JSON fragment
 * Fix `--language`, `--kernel-type` and `--output-type` in `kaggle kernels list` when used with `--search`. A language or output type matched nothing, and `--kernel-type notebook` returned scripts. Also list `visualization` instead of `visualizations`, which was never accepted, in the `--output-type` help and docs
 
 ### 2.2.6
