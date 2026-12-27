@@ -735,6 +735,29 @@ class TestUploadHelpers(unittest.TestCase):
         self.assertEqual(res.start_at, 1)
 
     @patch("requests.Session")
+    def test_unusable_resume_range_restarts_before_sending_file_data(self, mock_session_cls):
+        path = self._create_dummy_file(10)
+        session = mock_session_cls.return_value
+        session.put.return_value.status_code = 308
+        for header in ("bytes=3-5", "other-5", "bytes=0-9", "bytes=0-12"):
+            with self.subTest(header=header):
+                session.put.reset_mock()
+                session.put.return_value.headers = {"Range": header}
+                result = self.api.upload_complete(path, "url", quiet=True, resume=True)
+
+                self.assertEqual(result, ResumableUploadResult.EXPIRED)
+                session.put.assert_called_once_with("url")
+
+    @patch("requests.Session")
+    def test_resume_upload_with_one_byte_left(self, mock_session_cls):
+        response = mock_session_cls.return_value.put.return_value
+        response.status_code = 308
+        response.headers = {"Range": "bytes=0-8"}
+        result = self.api._resume_upload("path", "url", 10, quiet=True)
+        self.assertEqual(result.result, ResumableUploadResult.INCOMPLETE)
+        self.assertEqual(result.start_at, 9)
+
+    @patch("requests.Session")
     def test_resume_upload_range_mid(self, mock_session_cls):
         mock_session = MagicMock()
         mock_response = MagicMock()
