@@ -3019,8 +3019,8 @@ options a specific command accepts."""
         "has concluded."
     )
     param_competition_file = (
-        'File name, all files downloaded if not provided\n(use "kaggle '
-        'competitions files -c <competition>" to show options)'
+        "File name or folder ending in / (e.g. train/) to download recursively.\n"
+        'Omit to download all files. Use "kaggle competitions files <competition>" to list files.'
     )
     param_competition_message = "Message describing this submission"
     param_competition_group = (
@@ -3047,7 +3047,8 @@ options a specific command accepts."""
         '"kaggle datasets list" to show options)'
     )
     param_dataset_file = (
-        "File name, all files downloaded if not provided\n(use " '"kaggle datasets files -d <dataset>" to show options)'
+        "File name or folder ending in / (e.g. train/) to download recursively.\n"
+        'Omit to download all files. Use "kaggle datasets files <dataset>" to list files.'
     )
     param_dataset_version_notes = "Message describing the new version"
     param_dataset_status_format = (
