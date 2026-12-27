@@ -8,6 +8,8 @@ import tempfile
 import sys
 import builtins
 
+import requests
+
 sys.path.insert(0, "../..")
 
 from kaggle.api.kaggle_api_extended import KaggleApi
@@ -17,11 +19,9 @@ def _sse_lines(events):
     """Encode a list of event payloads as SSE `data:` lines."""
     out = []
     for evt in events:
-        if isinstance(evt, str):
-            out.append(f"data: {evt}")
-        else:
-            out.append(f"data: {json.dumps(evt)}")
-        out.append("")  # SSE event terminator
+        payload = evt if isinstance(evt, str) else json.dumps(evt, ensure_ascii=False)
+        out.append(f"data: {payload}".encode("utf-8"))
+        out.append(b"")  # SSE event terminator
     return out
 
 
@@ -281,7 +281,7 @@ class TestKernelsLogs(unittest.TestCase):
     def test_kernels_logs_stream_handles_non_json_payload(self, _validate, mock_client):
         response = MagicMock()
         response.headers = {"Content-Type": "text/event-stream"}
-        response.iter_lines.return_value = iter(["data: not-json", "", "data: END_OF_LOG", ""])
+        response.iter_lines.return_value = iter(_sse_lines(["not-json", "END_OF_LOG"]))
         response.raise_for_status = MagicMock()
 
         cm, _ = self._make_streaming_kaggle_client(response)
@@ -292,6 +292,32 @@ class TestKernelsLogs(unittest.TestCase):
             result = list(self.api.kernels_logs_stream("owner/kernel-slug"))
 
         self.assertEqual(result, [{"data": "not-json"}])
+
+    @patch.object(KaggleApi, "build_kaggle_client")
+    @patch.object(KaggleApi, "validate_kernel_string")
+    def test_kernels_logs_stream_reads_live_log_as_utf8(self, _validate, mock_client):
+        events = [
+            {"stream_name": "stdout", "time": 1.0, "data": "Đã xong — 100%|████|\n"},
+            # In UTF-8 "✅" and "х" contain the byte 0x85, which is a line break in Latin-1.
+            {"stream_name": "stdout", "time": 2.0, "data": "settings ✅ хорошо\n"},
+            # str.splitlines() breaks at both of these characters.
+            {"stream_name": "stdout", "time": 3.0, "data": "one\u0085two\u2028three\n"},
+        ]
+        # A real Response, because `requests` picks the wrong charset for this content type.
+        response = requests.Response()
+        response.status_code = 200
+        response.headers["Content-Type"] = "text/event-stream"
+        response.encoding = requests.utils.get_encoding_from_headers(response.headers)
+        response.raw = io.BytesIO(b"\n".join(_sse_lines([*events, "END_OF_LOG"])))
+
+        cm, _ = self._make_streaming_kaggle_client(response)
+        with patch("kaggle.api.kaggle_api_extended.KaggleEnv") as mock_env:
+            mock_env.PROD = "PROD"
+            cm.__enter__.return_value._http_client._env = "LOCAL"
+            mock_client.return_value = cm
+            result = list(self.api.kernels_logs_stream("owner/kernel-slug"))
+
+        self.assertEqual(result, events)
 
     @patch.object(KaggleApi, "build_kaggle_client")
     @patch.object(KaggleApi, "validate_kernel_string")
