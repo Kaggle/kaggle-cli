@@ -4,6 +4,7 @@ Changelog
 ### Next
 
 * Fix `--language`, `--kernel-type` and `--output-type` in `kaggle kernels list` when used with `--search`. A language or output type matched nothing, and `--kernel-type notebook` returned scripts. Also list `visualization` instead of `visualizations`, which was never accepted, in the `--output-type` help and docs
+* Print the "Authentication required" help to stderr instead of stdout, both when no credentials are found and on a 401. On stdout it was mixed into command output, so a script reading `--format json` or `csv` got the help text instead of an error
 
 ### 2.2.6
 
