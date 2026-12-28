@@ -5,7 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import datetime
+from email.utils import parsedate
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, "../../src")
@@ -155,9 +155,7 @@ class TestOutputOfAPinnedVersion(_KernelRequestTestCase):
             f.write(b"id,label\n1,999\n")
 
     def _set_local_date(self, last_modified):
-        # The same conversion download_file uses when it stamps a finished download.
-        remote_date = datetime.strptime(last_modified, "%a, %d %b %Y %H:%M:%S %Z")
-        stamp = time.mktime(remote_date.timetuple())
+        stamp = time.mktime(parsedate(last_modified))
         os.utime(self.outfile, times=(stamp, stamp))
 
     def _kernels_output(self, mock_client, kernel, size):
