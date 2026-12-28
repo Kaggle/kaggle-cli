@@ -1,4 +1,4 @@
-from kaggle.api.kaggle_api_extended import KaggleApi
+from kaggle.api.kaggle_api_extended import AuthenticationRequiredError, KaggleApi
 
 # python -m unittest tests.test_authenticate
 
@@ -117,6 +117,25 @@ class TestAuthenticate(unittest.TestCase):
         api.authenticate()
         mock_oauth.assert_called_once()
         mock_anon.assert_called_once()
+
+    @patch.object(KaggleApi, "_load_config")
+    @patch.object(KaggleApi, "_authenticate_with_access_token", return_value=False)
+    @patch.object(KaggleApi, "_authenticate_with_legacy_apikey", return_value=False)
+    @patch.object(KaggleApi, "_authenticate_with_oauth_creds", return_value=False)
+    @patch.object(KaggleApi, "_authenticate_anonymously", return_value=False)
+    def test_no_credentials_raises_and_leaves_stdin_open(self, *mocks):
+        # The builtin exit() closes sys.stdin, which stops a host program (e.g. an MCP stdio server) from reading it.
+        api = KaggleApi()
+        stdin = io.StringIO("still readable\n")
+        stdout = io.StringIO()
+        with patch("sys.stdin", stdin), redirect_stdout(stdout):
+            with self.assertRaises(AuthenticationRequiredError) as ctx:
+                api.authenticate()
+
+        self.assertFalse(stdin.closed)
+        self.assertFalse(api._authenticated)
+        self.assertIn("kaggle auth login", str(ctx.exception))
+        self.assertEqual("", stdout.getvalue())
 
     def test_authenticate_anonymously_detects_logged_out_commands(self):
         api = KaggleApi()

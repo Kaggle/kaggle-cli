@@ -26,7 +26,13 @@ from requests.exceptions import HTTPError
 import kaggle
 from kaggle import KaggleApi
 from kaggle import api
-from kaggle.api.kaggle_api_extended import ISSUE_TRACKER_URL, format_http_error, print_auth_help, OutputFormat
+from kaggle.api.kaggle_api_extended import (
+    AuthenticationRequiredError,
+    ISSUE_TRACKER_URL,
+    format_http_error,
+    print_auth_help,
+    OutputFormat,
+)
 
 # from rest import ApiException
 ApiException = IOError
@@ -133,7 +139,11 @@ def main() -> None:
     del command_args["disable_version_warning"]
     debug = command_args.pop("debug")
     if not api._authenticated:
-        api.authenticate()
+        try:
+            api.authenticate()
+        except AuthenticationRequiredError:
+            print_auth_help()
+            sys.exit(1)
 
     error = False
     try:
