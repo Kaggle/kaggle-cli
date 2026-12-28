@@ -187,6 +187,19 @@ class TestKernelsPush(unittest.TestCase):
                 self.api.kernels_push(tmpdir)
             self.assertIn("A valid kernel type must be specified", str(context.exception))
 
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_kernels_push_identifies_invalid_boolean_fields(self, mock_client):
+        cases = [("is_private", None), ("enable_gpu", 1), ("enable_tpu", []), ("enable_internet", "yes")]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            open(os.path.join(tmpdir, "script.py"), "w").close()
+            for key, value in cases:
+                with self.subTest(key=key):
+                    self._write_metadata(tmpdir, {**self._get_valid_metadata(), key: value})
+                    with self.assertRaisesRegex(ValueError, f"{key}.*true or false"):
+                        self.api.kernels_push(tmpdir)
+
+        mock_client.return_value.__enter__.return_value.kernels.kernels_api_client.save_kernel.assert_not_called()
+
     def test_kernels_push_invalid_docker_pinning_type(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             metadata = self._get_valid_metadata()
