@@ -67,6 +67,30 @@ class TestFormatHttpError(unittest.TestCase):
         self.assertEqual("boom", format_http_error(HTTPError("boom")))
 
 
+def test_version_warning_keeps_json_stdout_clean(api, capsys):
+    api.already_printed_version_warning = False
+    process = api.get_response_processor()
+    response = Response()
+    response.headers["X-Kaggle-APIVersion"] = "999.0"
+    process(response)
+    process(response)
+    api.print_results([], ["name"], output_format="json")
+
+    captured = capsys.readouterr()
+    assert captured.out.strip() == "[]"
+    assert captured.err.count("999.0") == 1
+
+
+def test_malformed_version_header_does_not_interrupt_a_response(api, capsys):
+    api.already_printed_version_warning = False
+    response = Response()
+    response.headers["X-Kaggle-APIVersion"] = "unknown"
+    api.get_response_processor()(response)
+
+    captured = capsys.readouterr()
+    assert captured.out == captured.err == ""
+
+
 class TestMainErrorHandling(unittest.TestCase):
     def test_http_error_prints_hint_and_exits_nonzero(self):
         def raise_404(**kwargs):
