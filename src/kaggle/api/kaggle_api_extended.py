@@ -1134,7 +1134,8 @@ def print_auth_help() -> None:
         "    export KAGGLE_API_TOKEN=xxxxxxxxxxxxxx  # token copied from the settings UI\n"
         "\n"
         "  Option B: API token file\n"
-        "    Save the token to ~/.kaggle/access_token"
+        "    Save the token to ~/.kaggle/access_token",
+        file=sys.stderr,
     )
 
 

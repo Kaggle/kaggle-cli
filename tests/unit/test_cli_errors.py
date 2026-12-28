@@ -9,7 +9,7 @@ from requests.exceptions import HTTPError
 from requests.models import Response
 
 import kaggle.cli as cli
-from kaggle.api.kaggle_api_extended import format_http_error
+from kaggle.api.kaggle_api_extended import format_http_error, print_auth_help
 
 
 def _http_error(status_code):
@@ -67,6 +67,18 @@ class TestFormatHttpError(unittest.TestCase):
         self.assertEqual("boom", format_http_error(HTTPError("boom")))
 
 
+class TestPrintAuthHelp(unittest.TestCase):
+    def test_prints_to_stderr_and_leaves_stdout_clean(self):
+        # stdout carries command output (--format json/csv), so the help must not end up in it.
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch("sys.stdout", stdout), patch("sys.stderr", stderr):
+            print_auth_help()
+
+        self.assertEqual("", stdout.getvalue())
+        self.assertIn("Authentication required", stderr.getvalue())
+        self.assertIn("kaggle auth login", stderr.getvalue())
+
+
 class TestMainErrorHandling(unittest.TestCase):
     def test_http_error_prints_hint_and_exits_nonzero(self):
         def raise_404(**kwargs):
@@ -82,10 +94,11 @@ class TestMainErrorHandling(unittest.TestCase):
         def raise_401(**kwargs):
             raise _http_error(401)
 
-        exit_code, stdout, _ = _run_main(["kaggle", "quota"], raise_401)
+        exit_code, stdout, stderr = _run_main(["kaggle", "quota"], raise_401)
 
         self.assertEqual(1, exit_code)
-        self.assertIn("Authentication required", stdout)
+        self.assertIn("Authentication required", stderr)
+        self.assertEqual("", stdout)
 
     def test_unexpected_error_reports_a_bug_instead_of_a_traceback(self):
         def raise_bug(**kwargs):
