@@ -52,6 +52,28 @@ def test_main_unauthenticated_calls_authenticate(monkeypatch, mock_api):
     mock_api.authenticate.assert_called_once()
 
 
+def test_main_without_credentials_prints_auth_help_once_and_exits(monkeypatch, mock_api):
+    from kaggle.api.kaggle_api_extended import AuthenticationRequiredError
+
+    mock_api._authenticated = False
+    mock_api.authenticate.side_effect = AuthenticationRequiredError("no credentials")
+    monkeypatch.setattr(sys, "argv", ["kaggle", "quota"])
+
+    from kaggle.cli import main
+
+    captured_out = io.StringIO()
+    captured_err = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", captured_out)
+    monkeypatch.setattr(sys, "stderr", captured_err)
+
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+
+    assert excinfo.value.code == 1
+    assert (captured_out.getvalue() + captured_err.getvalue()).count("Authentication required") == 1
+    mock_api.quota_view_cli.assert_not_called()
+
+
 def test_main_with_warning_disable_flag_succeeds(monkeypatch, mock_api):
     monkeypatch.setattr(sys, "argv", ["kaggle", "-W", "quota"])
     mock_api.quota_view_cli.return_value = "output"

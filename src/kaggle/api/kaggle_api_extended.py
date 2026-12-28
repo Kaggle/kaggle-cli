@@ -1114,6 +1114,10 @@ def _extract_and_remove_zip(archive: str, destination: str, unwrap_to: Optional[
         print("Could not delete zip file, got %s" % e)
 
 
+class AuthenticationRequiredError(Exception):
+    """Raised by KaggleApi.authenticate() when no credentials are found."""
+
+
 def print_auth_help() -> None:
     """Print friendly instructions for setting up Kaggle authentication."""
     print(
@@ -1543,6 +1547,10 @@ class KaggleApi:
 
         Returns:
             None:
+
+        Raises:
+            AuthenticationRequiredError: If no credentials are found. This is raised
+                instead of exiting so that programs using the library keep running.
         """
         self._load_config()
         if self._authenticate_with_access_token():
@@ -1557,8 +1565,10 @@ class KaggleApi:
         if self._authenticate_anonymously():
             self._authenticated = True
             return
-        print_auth_help()
-        exit(1)
+        raise AuthenticationRequiredError(
+            "Authentication required to call the Kaggle API. Run 'kaggle auth login', set the "
+            "KAGGLE_API_TOKEN environment variable, or save an API token to ~/.kaggle/access_token."
+        )
 
     _ACCESS_TOKEN_PREFIX = "KGAT_"
     _REFRESH_TOKEN_PREFIX = "KGRT_"
