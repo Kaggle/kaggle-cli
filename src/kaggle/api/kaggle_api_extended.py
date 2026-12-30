@@ -2025,6 +2025,9 @@ class KaggleApi:
 
             del config_data[name]
 
+            # Update the instance too, or the message below would print the removed value
+            self.config_values.pop(name, None)
+
             self._write_config_file(config_data)
 
             if not quiet:
