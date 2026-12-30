@@ -8334,7 +8334,8 @@ class KaggleApi:
             data["subtitle"] = model.subtitle
             data["isPrivate"] = model.is_private  # TODO Test to ensure True default
             data["description"] = model.description
-            data["publishTime"] = model.publish_time
+            # A datetime can't be written to JSON; use the YYYY-MM-DD form `models create` and `models update` read.
+            data["publishTime"] = model.publish_time.strftime("%Y-%m-%d") if model.publish_time else None
 
             with open(meta_file, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
