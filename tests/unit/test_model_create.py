@@ -2,6 +2,7 @@
 import json
 import os
 import tempfile
+from datetime import datetime
 import unittest
 from unittest.mock import MagicMock, patch
 import sys
@@ -13,6 +14,7 @@ from kaggle.models.kaggle_models_extended import ResumableUploadResult
 from kagglesdk.models.types.model_enums import ModelFramework, ModelInstanceType
 from kagglesdk.models.types.model_api_service import (
     ApiCreateModelResponse,
+    ApiModel,
     ApiCreateModelRequest,
     ApiUpdateModelRequest,
 )
@@ -710,6 +712,18 @@ class TestModelCreate(unittest.TestCase):
 
             self.assertIsNotNone(request.update_mask)
             self.assertEqual(list(request.update_mask.paths), ["title"])
+
+    def test_model_get_cli_writes_publish_time_as_date(self):
+        model = ApiModel()
+        model.id = 1
+        model.ref = "testuser/test-model"
+        model.title = "Test Model"
+        model.publish_time = datetime(2024, 1, 2, 3, 4, 5)
+        with tempfile.TemporaryDirectory() as folder, patch.object(KaggleApi, "model_get", return_value=model):
+            self.api.model_get_cli("testuser/test-model", folder=folder)
+            with open(os.path.join(folder, "model-metadata.json")) as f:
+                data = json.load(f)
+        self.assertEqual(data["publishTime"], "2024-01-02")
 
 
 class TestModelInstanceVersionCreate(unittest.TestCase):
