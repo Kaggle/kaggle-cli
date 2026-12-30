@@ -5672,7 +5672,7 @@ class KaggleApi:
         self, metadata_file_path, relative_image_file_path, quiet=False
     ) -> CroppedImageUpload:
         image_full_path = os.path.join(metadata_file_path, relative_image_file_path)
-        ext = Path(image_full_path).suffix
+        ext = Path(image_full_path).suffix.lower()
         if ext not in self.DATASET_COVER_IMAGE_SUPPORTED_EXTENSIONS:
             raise ValueError("Image file requires an extension of .jpg, .jpeg, .png, or .webp: %s" % image_full_path)
 

@@ -241,6 +241,30 @@ class TestDatasetMetadataUpdate(unittest.TestCase):
         self.assertEqual(call_args.settings.image.crop_rectangles[0].title, "cover image")
         self.assertEqual(call_args.settings.image.crop_rectangles[1].title, "thumbnail")
 
+    @patch.object(KaggleApi, "_upload_file")
+    @patch.object(KaggleApi, "build_kaggle_client")
+    def test_metadata_update_with_uppercase_image_extension_succeeds(self, mock_build, mock_upload_file):
+        metadata = {"image": "IMG_1234.JPG"}
+        meta_file = os.path.join(self.temp_dir, "dataset-metadata.json")
+        with open(meta_file, "w") as f:
+            json.dump(metadata, f)
+
+        image_file = os.path.join(self.temp_dir, "IMG_1234.JPG")
+        open(image_file, "w").close()
+
+        mock_upload_file.return_value = MagicMock(token="image-token-123")
+        mock_kaggle = MagicMock()
+        mock_kaggle.datasets.dataset_api_client.update_dataset_metadata.return_value = MagicMock(errors=[])
+        mock_build.return_value.__enter__ = MagicMock(return_value=mock_kaggle)
+        mock_build.return_value.__exit__ = MagicMock(return_value=False)
+
+        self.api.dataset_metadata_update("owner/dataset", self.temp_dir)
+
+        mock_upload_file.assert_called_once()
+        self.assertEqual(mock_upload_file.call_args[0][1], image_file)
+        call_args = mock_kaggle.datasets.dataset_api_client.update_dataset_metadata.call_args[0][0]
+        self.assertEqual(call_args.settings.image.token, "image-token-123")
+
     def test_metadata_update_with_image_file_not_found_fails(self):
         metadata = {"image": "non-existent.png"}
         meta_file = os.path.join(self.temp_dir, "dataset-metadata.json")
