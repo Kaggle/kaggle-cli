@@ -10848,6 +10848,9 @@ class KaggleApi:
             else:
                 try:
                     indices = [int(s) for s in selection.split(",")]
+                    # The list is numbered from 1; 0 or a negative number would index from the end.
+                    if any(i < 1 for i in indices):
+                        raise ValueError
                     return [available[i - 1].version.slug for i in indices]
                 except (ValueError, IndexError):
                     raise ValueError(f"'{selection}' is not a valid choice. Enter a list of numbers (e.g., 1,3,4).")
