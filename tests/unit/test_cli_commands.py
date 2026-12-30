@@ -100,3 +100,16 @@ def test_files_upload_parser_with_flags_succeeds(parser):
     assert kwargs["inbox_path"] == "my_inbox"
     assert kwargs["no_resume"] is True
     assert kwargs["no_compress"] is True
+
+
+def test_config_unset_reports_the_value_as_removed(tmp_path, capsys):
+    from kaggle.api.kaggle_api_extended import KaggleApi
+
+    api = KaggleApi.__new__(KaggleApi)
+    api.config = str(tmp_path / "kaggle.json")
+    api.config_values = {}
+    api.set_config_value("competition", "titanic")
+    api.unset_config_value("competition")
+
+    assert capsys.readouterr().out.splitlines()[-1] == "- competition is now set to: None"
+    assert api.get_config_value("competition") is None
