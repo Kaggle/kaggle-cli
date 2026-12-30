@@ -681,6 +681,16 @@ class TestRun:
             with pytest.raises(ValueError, match="is not a valid choice"):
                 api.benchmarks_tasks_run_cli("my-task")
 
+    @pytest.mark.parametrize("selection", ["0", "-1", "1,0"])
+    def test_run_rejects_model_numbers_below_one(self, api, selection):
+        """The list is numbered from 1, so 0 and negative numbers must not pick a model."""
+        _setup_completed_task(api)
+        _setup_available_models(api, ["gemini-pro", "gemma-2b"])
+        with patch("builtins.input", return_value=selection):
+            with pytest.raises(ValueError, match="is not a valid choice"):
+                api.benchmarks_tasks_run_cli("my-task")
+        api._mock_benchmarks.batch_schedule_benchmark_task_runs.assert_not_called()
+
     def test_run_eof_without_models_raises(self, api):
         """Closed stdin (EOF) -> clear error instead of hanging on input()."""
         _setup_completed_task(api)
