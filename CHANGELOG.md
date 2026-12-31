@@ -4,6 +4,7 @@ Changelog
 ### Next
 
 * Fix `--language`, `--kernel-type` and `--output-type` in `kaggle kernels list` when used with `--search`. A language or output type matched nothing, and `--kernel-type notebook` returned scripts. Also list `visualization` instead of `visualizations`, which was never accepted, in the `--output-type` help and docs
+* Fix `kaggle datasets create/version` (and other uploads) failing for a file in a deep folder, with `[Errno 2] No such file or directory` on Windows and `[Errno 36] File name too long` on Linux. The resumable-upload state file was named after the whole path of the uploaded file, so it could exceed a length limit that the path itself did not. Such a state file is now named after a hash of the path
 
 ### 2.2.6
 

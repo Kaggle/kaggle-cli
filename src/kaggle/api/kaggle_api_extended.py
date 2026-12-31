@@ -753,7 +753,22 @@ class ResumableUploadContext(object):
         # Flatten the path into a single file name. Both separators have to go: on Windows,
         # paths such as "C:/data/file.csv" use "/" (os.path.altsep), and leaving it in would
         # point at sub-directories of the state dir that do not exist.
-        return os.path.join(self._temp_dir, "%s.json" % re.sub(r"[\\/:]", "_", path))
+        file_name = "%s.json" % re.sub(r"[\\/:]", "_", path)
+        info_file_path = os.path.join(self._temp_dir, file_name)
+
+        # The flattened name of a valid path can be too long: a file name is limited to 255
+        # bytes and, on Windows, a full path to 259 UTF-16 units. Use a hash of the path then.
+        # Names that fit, and state files that already exist (Windows can allow longer paths),
+        # stay as they are, so that uploads interrupted before an upgrade are still found, and
+        # their state files (which hold an upload token) still removed.
+        if os.name == "nt":
+            too_long = len(info_file_path.encode("utf-16-le", "surrogatepass")) // 2 > 259
+        else:
+            too_long = len(os.fsencode(file_name)) > 255
+        if too_long and not os.path.exists(info_file_path):
+            file_name = "%s.json" % hashlib.sha256(os.fsencode(path)).hexdigest()
+            info_file_path = os.path.join(self._temp_dir, file_name)
+        return info_file_path
 
     def new_resumable_file_upload(
         self, path: str, start_blob_upload_request: ApiStartBlobUploadRequest

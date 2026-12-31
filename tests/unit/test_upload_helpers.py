@@ -981,6 +981,40 @@ class TestUploadInfoFilePath(unittest.TestCase):
                 self.assertEqual(os.path.dirname(info), self.context._temp_dir)
                 self.assertNotRegex(os.path.basename(info), r"[\\/:]")
 
+    def test_name_of_a_short_path_does_not_change(self):
+        # Uploads interrupted before an upgrade are looked up, and cleaned up, by this name.
+        info = self.context.get_upload_info_file_path("C:/Users/me/data/train.csv")
+        self.assertEqual(os.path.basename(info), "C__Users_me_data_train.csv.json")
+
+    def test_windows_limit_is_a_full_path_of_259_utf16_units(self):
+        self.context._temp_dir = "C:" + os.sep + "t" * 56  # 60 characters with a separator
+        with patch("os.name", "nt"):
+            for path, hashed in (("d" * 194, False), ("d" * 195, True), ("\U0001f600" * 98, True)):
+                with self.subTest(path=path[0], length=len(path)):
+                    name = os.path.basename(self.context.get_upload_info_file_path(path))
+                    self.assertEqual(name != path + ".json", hashed)
+
+    def test_existing_state_file_keeps_its_long_name(self):
+        # Written where Windows allows long paths: resume it instead of leaving its token behind.
+        with patch("os.name", "nt"), patch("os.path.exists", return_value=True):
+            info = self.context.get_upload_info_file_path("d" * 300)
+        self.assertEqual(os.path.basename(info), "d" * 300 + ".json")
+
+    def test_state_file_can_be_written_for_a_long_path(self):
+        temp_dir = tempfile.mkdtemp()
+        try:
+            self.context._temp_dir = temp_dir
+            # 240: too long for Windows once the state dir is added. 300: too long for any file name.
+            for length in (240, 300):
+                with self.subTest(length=length):
+                    path = "/home/me/" + "d" * (length - 19) + "/train.csv"
+                    info = self.context.get_upload_info_file_path(path)
+                    with open(info, "w") as f:
+                        f.write("{}")
+                    self.assertTrue(os.path.isfile(info))
+        finally:
+            shutil.rmtree(temp_dir)
+
     def test_state_file_can_be_written_for_a_forward_slash_windows_path(self):
         temp_dir = tempfile.mkdtemp()
         try:
