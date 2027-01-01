@@ -240,15 +240,15 @@ kaggle kernels output <KERNEL> [options]
 
 **Example:**
 
-Download the output of the kernel `kerneler/using-google-bird-vocalization-model`, forcing overwrite:
+Download the output of the kernel `kerneler/sqlite-global-default`, forcing overwrite:
 
 ```bash
 kaggle kernels output kerneler/sqlite-global-default -o
 ```
-Download PNG files only:
+Download CSV files only:
 
 ```bash
-kaggle kernels output <kernel> --file-pattern ".*\.png$"  # Only PNG files
+kaggle kernels output <kernel> --file-pattern ".*\.csv$"
 ```
 
 Download matching PNG files across all output pages:
@@ -266,7 +266,7 @@ kaggle kernels output <kernel> --page-token <TOKEN>
 Download files in smaller pages:
 
 ```bash
-kaggle kernels output <kernel> --page-size 50
+kaggle kernels output <kernel> --page-size 10
 ```
 
 Download the output of version 2 instead of the latest version:
