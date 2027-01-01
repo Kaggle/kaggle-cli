@@ -108,6 +108,16 @@ def test_kernels_list_mutual_exclusion(mock_list, api):
         api.kernels_list_cli(page=5, page_token="token")
 
 
+@pytest.mark.parametrize("page", ["0", "-1"])
+def test_kernels_list_rejects_non_positive_page(parser, api, page):
+    func, kwargs = _dispatch(parser, ["kernels", "list", "--page", page])
+
+    with pytest.raises(ValueError, match="Page number must be >= 1"):
+        func(**kwargs)
+
+    api.build_kaggle_client.assert_not_called()
+
+
 @patch.object(KaggleApi, "competition_list_topics")
 def test_competition_topics_mutual_exclusion(mock_list, api):
     # Mock get_config_value to avoid config lookup issues
