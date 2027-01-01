@@ -7011,7 +7011,7 @@ class KaggleApi:
         sort_by: Optional[str] = None,
         page_token: Optional[str] = None,
     ) -> ApiListKernelsResponse:
-        if page and int(page) <= 0:
+        if page is not None and int(page) <= 0:
             raise ValueError("Page number must be >= 1")
 
         page_size = int(page_size)
