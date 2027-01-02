@@ -24,6 +24,7 @@ from enum import Enum
 import io
 import contextlib
 from contextlib import redirect_stdout
+import html
 
 import json  # Needed by mypy.
 import logging
@@ -5128,7 +5129,7 @@ class KaggleApi:
             print(f"  Posted: {topic.post_date}")
             print(f"  Votes: {topic.votes}  Comments: {topic.comment_count}")
             if topic.content:
-                content = bleach.clean(topic.content, tags=[], strip=True).strip()
+                content = html.unescape(bleach.clean(topic.content, tags=[], strip=True)).strip()
                 print(f"\n{content}")
             print()
 
@@ -5151,10 +5152,7 @@ class KaggleApi:
             votes = getattr(comment, "votes", 0)
             content = getattr(comment, "content", None) or "[deleted]"
             if content and content != "[deleted]":
-                content = bleach.clean(content, tags=[], strip=True).strip()
-                # Truncate long content for display
-                if len(content) > 200:
-                    content = content[:197] + "..."
+                content = html.unescape(bleach.clean(content, tags=[], strip=True)).strip()
 
             print(f"{indent}├─ {author} ({date}) [+{votes}]")
             if content:

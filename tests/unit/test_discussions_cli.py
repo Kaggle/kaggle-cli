@@ -734,3 +734,20 @@ class TestForumsTopicShowCliOutput:
 
         assert "├─ [deleted] (2026-06-02) [+2]" in captured.out
         assert "│  [deleted]" in captured.out
+
+    def test_text_output_shows_full_comments(self, api, capsys):
+        mock_topic = MagicMock()
+        mock_topic.content = "<p>Is a &lt; b allowed?</p>"
+
+        mock_comment = MagicMock()
+        mock_comment.content = "<p>" + "word " * 100 + "if a &lt; b &amp; c &gt; 0</p>"
+        mock_comment.replies = []
+
+        api.forums_topic_show = MagicMock(return_value=(mock_topic, [mock_comment], ""))
+
+        api.forums_topic_show_cli(topic_ref="123")
+
+        captured = capsys.readouterr()
+
+        assert "Is a < b allowed?" in captured.out
+        assert "│  " + "word " * 100 + "if a < b & c > 0\n" in captured.out
