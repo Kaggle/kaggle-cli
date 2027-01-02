@@ -4,6 +4,7 @@ Changelog
 ### Next
 
 * Fix `--language`, `--kernel-type` and `--output-type` in `kaggle kernels list` when used with `--search`. A language or output type matched nothing, and `--kernel-type notebook` returned scripts. Also list `visualization` instead of `visualizations`, which was never accepted, in the `--output-type` help and docs
+* Show full comments in `kaggle <entity> topics show`. They were cut to 200 characters, and `<`, `>` and `&` in topics and comments were printed as `&lt;`, `&gt;` and `&amp;`
 
 ### 2.2.6
 
